@@ -152,13 +152,13 @@
     <string name="set_radxa_hud_bitrate_title">Radxa 蓝牙码率上限</string>
     <string name="set_radxa_hud_bitrate_summary">%1$d kbps（约占车机蓝牙带宽 %2$d%%）</string>
     <string name="set_hud_screen_mirror_title">中控屏投射到 AR-HUD</string>
-    <string name="set_hud_screen_mirror_summary">直接将中控屏（如原厂 Android Auto / Waze）按 OpenZeekr 的裁剪、缩放与昼夜亮度参数投射到 HUD</string>
+    <string name="set_hud_screen_mirror_summary">直接将中控屏（如原厂 Android Auto / Waze）按 ZeekrUnleashed 的裁剪、缩放与昼夜亮度参数投射到 HUD</string>
     <string name="set_hud_mirror_canvas_title">中控屏投射区域</string>
     <string name="set_hud_mirror_canvas_summary">拖动框、边角或双指缩放，自由选择投射到 HUD 的中控屏范围（默认全屏）</string>
     <string name="set_hud_mirror_canvas_full_value" formatted="false">全屏（100% × 100%）</string>
     <string name="set_hud_mirror_canvas_value">宽 %1$d%% · 高 %2$d%%</string>
     <string name="set_hud_mirror_auto_bt_title">连接手机蓝牙时自动启动 HUD 投屏</string>
-    <string name="set_hud_mirror_auto_bt_summary">手机通过蓝牙连上车机时自动弹出系统录屏授权框（一键确认开始投射，OpenZeekr 专用 AA 通道连接时自动跳过）</string>
+    <string name="set_hud_mirror_auto_bt_summary">手机通过蓝牙连上车机时自动弹出系统录屏授权框（一键确认开始投射，ZeekrUnleashed 专用 AA 通道连接时自动跳过）</string>
     <string name="set_hud_reverse_cam_title">倒车时在 HUD 居中宽幅显示后视镜头</string>
     <string name="set_hud_reverse_cam_summary">挂入 R 挡时在 AR-HUD 中央等比例宽幅投射后视画面，切出 R 挡时平滑淡出</string>
     <string name="hud_mirror_canvas_editor_hint">拖动框内移动，拖动任意边或角自由调整宽高，或双指缩放；HUD 实时预览</string>
@@ -1116,7 +1116,7 @@
     <string name="upd_dev_none">暂无可用的 Dev 测试版</string>
     <string name="diag_btn_refresh">重新采集</string>
     <string name="diag_send_phone_note">诊断报告为 .json 文件。保存到手机后，可直接发送给需要的人。</string>
-    <string name="diag_bt_ready">诊断 JSON 已就绪（%1$s，%2$d KB，蓝牙桥：%3$s）。请在手机 OpenZeekr 中点击「Get Car Diagnostics JSON (BT)」接收。</string>
+    <string name="diag_bt_ready">诊断 JSON 已就绪（%1$s，%2$d KB，蓝牙桥：%3$s）。请在手机 ZeekrUnleashed 中点击「Get Car Diagnostics JSON (BT)」接收。</string>
     <string name="diag_bt_not_paired">蓝牙桥未配置：请先在远程提醒设置中完成手机配对。</string>
     <string name="diag_bt_failed">准备蓝牙诊断 JSON 失败：%1$s</string>
     <string name="diag_collecting">正在采集诊断信息…</string>
@@ -1658,13 +1658,17 @@
     <string name="auto_sunshade_sunset_offset_title">下午打开太阳高度角</string>
     <string name="auto_sunshade_location_auto_fmt">%1$s（自动刷新 GPS，点按立即刷新）</string>
     <string name="auto_sunshade_location_refreshed">已从车机 GPS 刷新坐标</string>
-    <string name="oz_sync_group">OpenZeekr 同步状态（只读）</string>
-    <string name="oz_sync_managed_by_phone">由手机端 OpenZeekr 管理，请在手机修改并同步</string>
+    <string name="oz_sync_group">ZeekrUnleashed 同步状态（只读）</string>
+    <string name="oz_sync_managed_by_phone">由手机端 ZeekrUnleashed 管理，请在手机修改并同步</string>
     <string name="oz_sync_val_on">开</string>
     <string name="oz_sync_val_off">关</string>
     <string name="oz_sync_status_title">上次同步</string>
     <string name="oz_sync_status_synced">已同步 v%1$d · %2$s</string>
-    <string name="oz_sync_status_never">等待手机端 OpenZeekr 首次同步</string>
+    <string name="oz_sync_status_never">等待手机端 ZeekrUnleashed 首次同步</string>
+    <string name="oz_sync_sunshade_title">自动遮阳帘</string>
+    <string name="oz_sync_profiles_title">驾驶模式预设</string>
+    <string name="oz_sync_sentry_title">离线自动哨兵与信任区域</string>
+    <string name="oz_sync_hud_title">AR-HUD 与 Radxa 参数</string>
     <string name="oz_sync_rtd_title">上车自动就绪</string>
     <string name="oz_sync_rtd_summary">默认舒适模式：%1$s · 空调接管：%2$s</string>
     <string name="oz_sync_deter_title">哨兵离线威慑</string>

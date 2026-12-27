@@ -1600,7 +1600,7 @@ public class SettingsPreferenceFragment extends PreferenceFragmentCompat {
                 placeRows.resume();
             }
         }
-        if (findPreference(AutoSunshadeRows.KEY_ENABLED) != null) {
+        if (findPreference(AutoSunshadeRows.KEY_OZ_STATUS) != null) {
             autoSunshadeRows = new AutoSunshadeRows(this);
             autoSunshadeRows.bind();
         }

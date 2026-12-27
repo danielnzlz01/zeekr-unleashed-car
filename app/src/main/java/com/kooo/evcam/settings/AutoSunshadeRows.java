@@ -8,52 +8,45 @@
 package com.kooo.evcam.settings;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
-import android.text.InputType;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.kooo.evcam.AppConfig;
 import com.kooo.evcam.R;
 import com.kooo.evcam.automation.AutoSunshade;
 import com.kooo.evcam.automation.AutoSunshadeStore;
 import com.kooo.evcam.automation.CarConfigStore;
 import com.kooo.evcam.automation.SolarTimes;
-import com.kooo.evcam.button.CarMoves;
-import com.kooo.evcam.ui.CamDialogs;
+import com.kooo.evcam.hudnav.HudNavConfig;
+import com.kooo.evcam.sound.DeterAudioStore;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * Settings -> Automation -> "Auto Sunshade (Sunset)" & "OpenZeekr Synced Settings" rows:
- * OpenZeekr on the phone is the single source of truth for Auto Sunshade toggle/angles,
- * Smart Ready-to-Drive, Sentry Deterrence, and Offline Valet Guard; these rows show live
- * read-only confirmation on the head unit alongside local GPS and hardware tests.
+ * Settings -> Places & Automation -> "ZeekrUnleashed Synced Settings (Read-Only)" rows.
+ * ZeekrUnleashed on the phone is the single source of truth for Auto Sunshade, Ready-to-Drive &
+ * Cabin Comfort, Drive Profiles, Offline Auto-Sentry & Trusted Areas, Sentry Deterrence,
+ * Offline Valet Guard, and synced AR-HUD/Radxa presets. Every row is non-selectable (no chevron)
+ * and renders a live visual confirmation of the currently stored values on the head unit.
  */
 final class AutoSunshadeRows {
 
-    static final String KEY_ENABLED = "pref_auto_sunshade_enabled";
-    static final String KEY_LOCATION = "pref_auto_sunshade_location";
-    static final String KEY_SUNRISE_OFFSET = "pref_auto_sunshade_sunrise_offset";
-    static final String KEY_SUNSET_OFFSET = "pref_auto_sunshade_sunset_offset";
-    static final String KEY_TEST_OPEN = "pref_auto_sunshade_test_open";
-    static final String KEY_TEST_CLOSE = "pref_auto_sunshade_test_close";
-
     static final String KEY_OZ_STATUS = "pref_oz_sync_status";
+    static final String KEY_OZ_SUNSHADE = "pref_oz_sync_sunshade";
     static final String KEY_OZ_RTD = "pref_oz_sync_rtd";
+    static final String KEY_OZ_PROFILES = "pref_oz_sync_profiles";
+    static final String KEY_OZ_SENTRY = "pref_oz_sync_sentry";
     static final String KEY_OZ_DETER = "pref_oz_sync_deter";
     static final String KEY_OZ_VALET = "pref_oz_sync_valet";
+    static final String KEY_OZ_HUD = "pref_oz_sync_hud";
 
     private final PreferenceFragmentCompat fragment;
-    private final Handler main = new Handler(Looper.getMainLooper());
 
     AutoSunshadeRows(PreferenceFragmentCompat fragment) {
         this.fragment = fragment;
@@ -61,63 +54,9 @@ final class AutoSunshadeRows {
 
     void bind() {
         Context context = fragment.getContext();
-        Preference enabledRow = fragment.findPreference(KEY_ENABLED);
-        if (context == null || enabledRow == null) {
+        if (context == null || fragment.findPreference(KEY_OZ_STATUS) == null) {
             return;
         }
-        Preference.OnPreferenceClickListener managedHint = pref -> {
-            Toast.makeText(context, R.string.oz_sync_managed_by_phone, Toast.LENGTH_SHORT).show();
-            return true;
-        };
-
-        enabledRow.setOnPreferenceClickListener(managedHint);
-
-        Preference location = fragment.findPreference(KEY_LOCATION);
-        if (location != null) {
-            location.setOnPreferenceClickListener(pref -> {
-                if (AutoSunshade.refreshGpsNow(context)) {
-                    refresh();
-                    Toast.makeText(context, R.string.auto_sunshade_location_refreshed, Toast.LENGTH_SHORT).show();
-                } else {
-                    showCoordsDialog(context);
-                }
-                return true;
-            });
-        }
-
-        Preference riseOffset = fragment.findPreference(KEY_SUNRISE_OFFSET);
-        if (riseOffset != null) {
-            riseOffset.setOnPreferenceClickListener(managedHint);
-        }
-
-        Preference setOffset = fragment.findPreference(KEY_SUNSET_OFFSET);
-        if (setOffset != null) {
-            setOffset.setOnPreferenceClickListener(managedHint);
-        }
-
-        Preference testOpen = fragment.findPreference(KEY_TEST_OPEN);
-        if (testOpen != null) {
-            testOpen.setOnPreferenceClickListener(pref -> {
-                runTest(context, true);
-                return true;
-            });
-        }
-
-        Preference testClose = fragment.findPreference(KEY_TEST_CLOSE);
-        if (testClose != null) {
-            testClose.setOnPreferenceClickListener(pref -> {
-                runTest(context, false);
-                return true;
-            });
-        }
-
-        for (String key : new String[]{KEY_OZ_STATUS, KEY_OZ_RTD, KEY_OZ_DETER, KEY_OZ_VALET}) {
-            Preference p = fragment.findPreference(key);
-            if (p != null) {
-                p.setOnPreferenceClickListener(managedHint);
-            }
-        }
-
         refresh();
     }
 
@@ -126,59 +65,14 @@ final class AutoSunshadeRows {
         if (context == null) {
             return;
         }
-        AutoSunshadeStore store = AutoSunshadeStore.of(context);
+        AutoSunshadeStore sunStore = AutoSunshadeStore.of(context);
         CarConfigStore cfg = CarConfigStore.of(context);
-        boolean enabled = store.enabled();
+        AppConfig appConfig = new AppConfig(context);
         String onText = context.getString(R.string.oz_sync_val_on);
         String offText = context.getString(R.string.oz_sync_val_off);
+        long nowSec = System.currentTimeMillis() / 1000L;
 
-        Preference enabledRow = fragment.findPreference(KEY_ENABLED);
-        if (enabledRow != null) {
-            if (enabled) {
-                SolarTimes.Evaluation solar = SolarTimes.evaluateByElevation(
-                        System.currentTimeMillis(),
-                        store.lat(),
-                        store.lon(),
-                        TimeZone.getDefault(),
-                        store.amCloseElevDeg(),
-                        store.pmOpenElevDeg());
-                TimeZone tz = TimeZone.getDefault();
-                String rise = SolarTimes.formatTime(solar.todaySunriseMs, tz);
-                String set = SolarTimes.formatTime(solar.todaySunsetMs, tz);
-                String status = store.lastStatus();
-                String base = (status != null && !status.isEmpty())
-                        ? context.getString(R.string.auto_sunshade_summary_on_status, rise, set, status)
-                        : context.getString(R.string.auto_sunshade_summary_on, rise, set);
-                enabledRow.setSummary(onText + " · " + base);
-            } else {
-                enabledRow.setSummary(offText + " · " + context.getString(R.string.oz_sync_managed_by_phone));
-            }
-        }
-
-        Preference location = fragment.findPreference(KEY_LOCATION);
-        if (location != null) {
-            location.setVisible(true);
-            if (store.hasCoords()) {
-                location.setSummary(context.getString(
-                        R.string.auto_sunshade_location_auto_fmt,
-                        AutoSunshade.describeCoords(store.lat(), store.lon())));
-            } else {
-                location.setSummary(R.string.auto_sunshade_location_none);
-            }
-        }
-
-        Preference riseOffset = fragment.findPreference(KEY_SUNRISE_OFFSET);
-        if (riseOffset != null) {
-            riseOffset.setVisible(true);
-            riseOffset.setSummary(formatElevDeg(store.amCloseElevDeg(), true));
-        }
-
-        Preference setOffset = fragment.findPreference(KEY_SUNSET_OFFSET);
-        if (setOffset != null) {
-            setOffset.setVisible(true);
-            setOffset.setSummary(formatElevDeg(store.pmOpenElevDeg(), false));
-        }
-
+        // 1. Last Sync
         Preference syncStatus = fragment.findPreference(KEY_OZ_STATUS);
         if (syncStatus != null) {
             long syncedAt = cfg.syncedAtMs();
@@ -190,32 +84,140 @@ final class AutoSunshadeRows {
             }
         }
 
+        // 2. Auto Sunshade (solar elevation + covered-zone skip + GPS)
+        Preference sunshadeRow = fragment.findPreference(KEY_OZ_SUNSHADE);
+        if (sunshadeRow != null) {
+            boolean enabled = sunStore.enabled();
+            StringBuilder sb = new StringBuilder();
+            sb.append(enabled ? onText : offText);
+            sb.append(" · Close ≥").append(formatElevDeg(sunStore.amCloseElevDeg(), true));
+            sb.append(" · Open ≤").append(formatElevDeg(sunStore.pmOpenElevDeg(), false));
+            sb.append(" · Skip covered: ").append(cfg.sunshadeSkipCoveredZones() ? onText : offText);
+            if (sunStore.hasCoords()) {
+                TimeZone tz = TimeZone.getDefault();
+                SolarTimes.Evaluation solar = SolarTimes.evaluateByElevation(
+                        System.currentTimeMillis(),
+                        sunStore.lat(),
+                        sunStore.lon(),
+                        tz,
+                        sunStore.amCloseElevDeg(),
+                        sunStore.pmOpenElevDeg());
+                sb.append(" · ").append(SolarTimes.formatTime(solar.todaySunriseMs, tz))
+                        .append('/').append(SolarTimes.formatTime(solar.todaySunsetMs, tz));
+                sb.append(" · GPS ").append(AutoSunshade.describeCoords(sunStore.lat(), sunStore.lon()));
+            }
+            String last = sunStore.lastStatus();
+            if (last != null && !last.isEmpty()) {
+                sb.append(" · ").append(last);
+            }
+            sunshadeRow.setSummary(sb.toString());
+        }
+
+        // 3. Ready-to-Drive & Cabin Comfort
         Preference rtdRow = fragment.findPreference(KEY_OZ_RTD);
         if (rtdRow != null) {
-            long nowSec = System.currentTimeMillis() / 1000L;
-            String comfort = cfg.defaultComfortOnConnect() ? onText : offText;
+            List<String> parts = new ArrayList<>();
+            parts.add("Drive: " + formatDriveMode(cfg.defaultDriveMode(), offText));
             String handoff = cfg.preserveSmartClimateHandoff() ? onText : offText;
             if (cfg.hasActiveClimateHandoff(nowSec)) {
                 handoff = String.format(Locale.US, "%s (%.1f°C)", handoff, cfg.handoffTempC());
             }
-            rtdRow.setSummary(context.getString(R.string.oz_sync_rtd_summary, comfort, handoff));
+            parts.add("Climate handoff: " + handoff);
+            if (cfg.keepRecircOnAcOff()) {
+                parts.add("Recirc on A/C off: " + onText);
+            }
+            if (cfg.autoSeatVentEnabled()) {
+                parts.add("Vent ≥" + cfg.autoSeatVentMinC() + "°C ("
+                        + formatSeats(cfg.autoSeatVentSeats()) + ", "
+                        + formatLevel(cfg.autoSeatVentLevel()) + ")");
+            } else {
+                parts.add("Vent: " + offText);
+            }
+            if (cfg.autoSeatHeatEnabled()) {
+                parts.add("Heat ≤" + cfg.autoSeatHeatMaxC() + "°C ("
+                        + formatSeats(cfg.autoSeatHeatSeats()) + ", "
+                        + formatLevel(cfg.autoSeatHeatLevel()) + ")");
+            } else {
+                parts.add("Heat: " + offText);
+            }
+            if (cfg.autoSteerHeatEnabled()) {
+                parts.add("Steer heat: " + formatLevel(cfg.autoSteerHeatLevel()));
+            } else {
+                parts.add("Steer heat: " + offText);
+            }
+            if (cfg.autoDriverMassageEnabled()) {
+                parts.add("Massage +" + cfg.autoMassageDelayMin() + "m ("
+                        + formatSeats(cfg.autoMassageSeats()) + ", L" + cfg.autoMassageLevel() + ")");
+            } else {
+                parts.add("Massage: " + offText);
+            }
+            rtdRow.setSummary(joinBullets(parts));
         }
 
+        // 4. Drive Profiles (Default / Sport / Comfort)
+        Preference profilesRow = fragment.findPreference(KEY_OZ_PROFILES);
+        if (profilesRow != null) {
+            CarConfigStore.DriveProfile defP = cfg.driveProfile("default");
+            CarConfigStore.DriveProfile sportP = cfg.driveProfile("sport");
+            CarConfigStore.DriveProfile comfP = cfg.driveProfile("comfort");
+            profilesRow.setSummary(
+                    "Default: " + shortProfile(defP)
+                            + " · Sport: " + shortProfile(sportP)
+                            + " · Comfort: " + shortProfile(comfP));
+        }
+
+        // 5. Offline Auto-Sentry & Trusted Areas
+        Preference sentryRow = fragment.findPreference(KEY_OZ_SENTRY);
+        if (sentryRow != null) {
+            List<CarConfigStore.TrustedZone> zones = cfg.trustedZones();
+            int coveredCount = 0;
+            List<String> names = new ArrayList<>();
+            for (CarConfigStore.TrustedZone z : zones) {
+                if (z.covered) coveredCount++;
+                if (names.size() < 4) {
+                    String label = z.name.isEmpty() ? (z.radiusM + "m") : z.name;
+                    names.add(z.covered ? (label + " [covered]") : label);
+                }
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append(cfg.offlineAutoSentryEnabled() ? onText : offText);
+            sb.append(" · ").append(zones.size()).append(zones.size() == 1 ? " trusted area" : " trusted areas");
+            if (coveredCount > 0) {
+                sb.append(" (").append(coveredCount).append(" covered)");
+            }
+            if (!names.isEmpty()) {
+                sb.append(": ").append(joinComma(names));
+                if (zones.size() > names.size()) {
+                    sb.append(" +").append(zones.size() - names.size());
+                }
+            }
+            sentryRow.setSummary(sb.toString());
+        }
+
+        // 6. Sentry Deterrence (Tier 4 Alarm + Tier 3 Alert + custom WAV slots)
         Preference deterRow = fragment.findPreference(KEY_OZ_DETER);
         if (deterRow != null) {
+            CarConfigStore.DeterProfile t4 = cfg.tier4DeterProfile();
+            CarConfigStore.DeterProfile t3 = cfg.tier3DeterProfile();
             String lang = cfg.voiceLang().toUpperCase(Locale.US);
-            String alarm = cfg.autoDeterOnAlarm() ? onText : offText;
-            String alert = cfg.autoDeterOnAlert() ? onText : offText;
-            String voice = cfg.deterVoiceEnabled() ? onText : offText;
-            String chime = cfg.deterChimeEnabled() ? onText : offText;
-            String lights = cfg.deterLightsEnabled() ? onText : offText;
-            deterRow.setSummary(context.getString(
-                    R.string.oz_sync_deter_summary, alarm, alert, voice, chime, lights, lang));
+            boolean hasT3Wav = DeterAudioStore.hasSlot(context, DeterAudioStore.SLOT_TIER3);
+            boolean hasT4Wav = DeterAudioStore.hasSlot(context, DeterAudioStore.SLOT_TIER4);
+            List<String> parts = new ArrayList<>();
+            parts.add("Alarm (T4): " + formatDeterTier(t4, onText, offText));
+            parts.add("Alert (T3): " + formatDeterTier(t3, onText, offText));
+            parts.add("Lang: " + lang);
+            if (hasT3Wav || hasT4Wav) {
+                List<String> slots = new ArrayList<>();
+                if (hasT3Wav) slots.add("T3");
+                if (hasT4Wav) slots.add("T4");
+                parts.add("Custom WAV: " + joinComma(slots));
+            }
+            deterRow.setSummary(joinBullets(parts));
         }
 
+        // 7. Offline Valet Guard
         Preference valetRow = fragment.findPreference(KEY_OZ_VALET);
         if (valetRow != null) {
-            long nowSec = System.currentTimeMillis() / 1000L;
             String state = cfg.valetActive(nowSec)
                     ? context.getString(R.string.oz_sync_valet_active)
                     : context.getString(R.string.oz_sync_valet_standby);
@@ -232,64 +234,69 @@ final class AutoSunshadeRows {
                     cabin,
                     geoText));
         }
-    }
 
-    private void showCoordsDialog(Context context) {
-        AutoSunshadeStore store = AutoSunshadeStore.of(context);
-        EditText input = CamDialogs.input(context);
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setHint("19.4326, -99.1332");
-        if (store.hasCoords()) {
-            input.setText(AutoSunshade.describeCoords(store.lat(), store.lon()));
+        // 8. AR-HUD & Radxa Synced Presets
+        Preference hudRow = fragment.findPreference(KEY_OZ_HUD);
+        if (hudRow != null) {
+            String codec = AppConfig.RADXA_HUD_CODEC_H264.equals(appConfig.getRadxaHudCodec()) ? "H.264" : "JPEG";
+            int kbps = appConfig.getRadxaHudBitrateKbps();
+            HudNavConfig btCfg = HudNavConfig.loadForBtHud(context);
+            HudNavConfig mirrorCfg = HudNavConfig.loadForMirrorHud(context);
+            hudRow.setSummary(String.format(
+                    Locale.US,
+                    "Radxa: %s @ %d kbps · BT HUD: %d×%d%% (zoom %d%%, day %d%% / night %d%%) · Mirror HUD: %d×%d%% (zoom %d%%)",
+                    codec, kbps,
+                    btCfg.widthPct, btCfg.heightPct, btCfg.mapZoomPct,
+                    btCfg.brightnessBoostDayPct, btCfg.brightnessBoostNightPct,
+                    mirrorCfg.widthPct, mirrorCfg.heightPct, mirrorCfg.mapZoomPct));
         }
-
-        LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(24f * context.getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad / 2, pad, 0);
-        box.addView(CamDialogs.note(context, context.getString(R.string.auto_sunshade_location_hint)));
-        box.addView(input);
-
-        CamDialogs.show(new MaterialAlertDialogBuilder(context, R.style.Theme_Cam_MaterialAlertDialog)
-                .setTitle(R.string.auto_sunshade_location_title)
-                .setView(box)
-                .setPositiveButton(R.string.action_save, (dialog, which) -> {
-                    String raw = input.getText() == null ? "" : input.getText().toString().trim();
-                    String[] parts = raw.split("[,\\s]+");
-                    if (parts.length == 2) {
-                        try {
-                            double lat = Double.parseDouble(parts[0].trim());
-                            double lon = Double.parseDouble(parts[1].trim());
-                            if (SolarTimes.isValidCoordinate(lat, lon)) {
-                                store.setCoords(lat, lon);
-                                AutoSunshade.settingsChanged(context);
-                                refresh();
-                                return;
-                            }
-                        } catch (NumberFormatException ignored) {
-                            // Fall through to toast
-                        }
-                    }
-                    Toast.makeText(context, R.string.auto_sunshade_location_invalid, Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(R.string.action_cancel, null));
     }
 
-    private void runTest(Context context, boolean open) {
-        Context app = context.getApplicationContext();
-        Toast.makeText(context, open ? R.string.auto_sunshade_testing_open : R.string.auto_sunshade_testing_close,
-                Toast.LENGTH_SHORT).show();
-        CarMoves.runRemote(app, open ? "test_sunshade_open" : "test_sunshade_close", CarMoves.sunshade(open),
-                (res, detail) -> main.post(() -> {
-                    Context uiCtx = fragment.getContext();
-                    Context textCtx = uiCtx != null ? uiCtx : app;
-                    String msg = String.format(Locale.US, "%s: %s%s",
-                            textCtx.getString(open ? R.string.smart_button_action_sunshade_open
-                                    : R.string.smart_button_action_sunshade_close),
-                            res.name(),
-                            (detail == null || detail.isEmpty()) ? "" : (" (" + detail + ")"));
-                    Toast.makeText(textCtx, msg, Toast.LENGTH_LONG).show();
-                }));
+    private static String formatDriveMode(String mode, String offText) {
+        if (mode == null || mode.isEmpty() || "off".equals(mode)) {
+            return offText;
+        }
+        return mode.substring(0, 1).toUpperCase(Locale.US) + mode.substring(1);
+    }
+
+    private static String formatSeats(int mask) {
+        List<String> s = new ArrayList<>();
+        if ((mask & CarConfigStore.SEAT_DRIVER) != 0) s.add("D");
+        if ((mask & CarConfigStore.SEAT_PASSENGER) != 0) s.add("P");
+        if ((mask & CarConfigStore.SEAT_REAR) != 0) s.add("R");
+        return s.isEmpty() ? "-" : joinPlus(s);
+    }
+
+    private static String formatLevel(int level) {
+        return level <= 0 ? "Auto" : ("L" + level);
+    }
+
+    private static String shortProfile(CarConfigStore.DriveProfile p) {
+        return shortLvl(p.accel) + "/" + shortLvl(p.steer) + "/" + shortLvl(p.damp);
+    }
+
+    private static String shortLvl(String raw) {
+        if ("sport".equals(raw)) return "Spt";
+        if ("comfort".equals(raw)) return "Cmf";
+        return "Std";
+    }
+
+    private static String formatDeterTier(CarConfigStore.DeterProfile p, String onText, String offText) {
+        if (!p.enabled) {
+            return offText;
+        }
+        List<String> items = new ArrayList<>();
+        if (!"none".equals(p.sound)) items.add(p.sound);
+        if (!"none".equals(p.voice)) items.add("voice:" + p.voice);
+        if (p.hasAnyLight()) {
+            List<String> l = new ArrayList<>();
+            if (p.hazard) l.add("haz");
+            if (p.positionLights) l.add("pos");
+            if (p.rearFog) l.add("fog");
+            if (p.highBeam) l.add("hi");
+            items.add("lights:" + joinPlus(l));
+        }
+        return items.isEmpty() ? onText : (onText + " (" + joinComma(items) + ")");
     }
 
     private static String formatElevDeg(int deg, boolean morning) {
@@ -297,5 +304,32 @@ final class AutoSunshadeRows {
             return morning ? "0° (Sunrise)" : "0° (Sunset)";
         }
         return deg + "°";
+    }
+
+    private static String joinBullets(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(" · ");
+            sb.append(items.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static String joinComma(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(items.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static String joinPlus(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append('+');
+            sb.append(items.get(i));
+        }
+        return sb.toString();
     }
 }

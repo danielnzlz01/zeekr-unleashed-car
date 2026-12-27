@@ -2683,7 +2683,7 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
             return "Camera unavailable — Sentry was armed after sleep; open a door once to resume dark recording";
         }
         if (driving && !isRecording && !foregroundServiceRunning) {
-            return "Camera unavailable in background while driving — enable Auto-start recording or open Zeekr Shortcut";
+            return "Camera unavailable in background while driving — enable Auto-start recording or open ZeekrUnleashed Car";
         }
         if (driving) {
             return "Surround camera busy (360° view or reverse cam active) — try again when clear";

@@ -272,7 +272,7 @@ public final class FloatingVoiceMicOverlay implements ScreenState.Listener {
         }
         if (!CarBtBridgeServer.hasEventClient()) {
             if (app != null) {
-                Toast.makeText(app, "Open OpenZeekr on phone (BT) to trigger Jarvis", Toast.LENGTH_SHORT).show();
+                Toast.makeText(app, "Open ZeekrUnleashed on phone (BT) to trigger Jarvis", Toast.LENGTH_SHORT).show();
             }
             return;
         }
@@ -332,7 +332,7 @@ public final class FloatingVoiceMicOverlay implements ScreenState.Listener {
                 main.post(() -> {
                     main.removeCallbacks(thinkingTimeoutTask);
                     setStateOnMain(PillState.IDLE);
-                    Toast.makeText(ctx, "Open OpenZeekr on phone (BT) to trigger Jarvis", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(ctx, "Open ZeekrUnleashed on phone (BT) to trigger Jarvis", Toast.LENGTH_SHORT).show();
                 });
             }
         }, "JarvisCarMicCapture");

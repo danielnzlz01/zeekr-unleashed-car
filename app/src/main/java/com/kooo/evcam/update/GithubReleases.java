@@ -78,8 +78,11 @@ public final class GithubReleases {
 
     private static final String OWNER = "danielnzlz01";
     private static final String REPO = "zeekr-unleashed-car";
+    private static final String LEGACY_REPO = "zeekr-shortcut-car";
     private static final String LIST_URL =
             "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases?per_page=20";
+    private static final String LEGACY_LIST_URL =
+            "https://api.github.com/repos/" + OWNER + "/" + LEGACY_REPO + "/releases?per_page=20";
 
     /** GitHub 要求带 User-Agent，不带会直接 403。 */
     private static final String USER_AGENT = "ZeekrUnleashedCar-UpdateCheck";
@@ -139,6 +142,22 @@ public final class GithubReleases {
     }
 
     /**
+     * Fetches {@code primaryUrl}, transparently falling back to {@code fallbackUrl} if GitHub
+     * returns HTTP 404 (used while the repository rename from {@code zeekr-shortcut-car} to
+     * {@code zeekr-unleashed-car} is pending).
+     */
+    private static String getTextWithRepoFallback(String primaryUrl, String fallbackUrl) throws IOException {
+        try {
+            return getText(primaryUrl);
+        } catch (Failure f) {
+            if (f.getMessage() != null && f.getMessage().contains("HTTP 404")) {
+                return getText(fallbackUrl);
+            }
+            throw f;
+        }
+    }
+
+    /**
      * 取版本号最大的那个非草稿版本，并带上从手上这版到它之间的更新内容。
      *
      * <p>更新内容不只取最新那一版：跳过了几个版本的人，想知道的是「装上之后和现在比多了什么」，
@@ -153,7 +172,7 @@ public final class GithubReleases {
      */
     public static Release fetchLatest(boolean includeBeta, boolean includeAlpha, String currentVersion)
             throws IOException {
-        String body = getText(LIST_URL);
+        String body = getTextWithRepoFallback(LIST_URL, LEGACY_LIST_URL);
         Release best = null;
         List<Release> newer = new ArrayList<>();
         try {
@@ -202,6 +221,8 @@ public final class GithubReleases {
 
     private static final String DEV_LATEST_URL =
             "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/tags/dev-latest";
+    private static final String LEGACY_DEV_LATEST_URL =
+            "https://api.github.com/repos/" + OWNER + "/" + LEGACY_REPO + "/releases/tags/dev-latest";
 
     /**
      * Fetches the rolling {@code dev-latest} pre-release build (used by the 1-tap Dev Update button
@@ -210,7 +231,7 @@ public final class GithubReleases {
     public static Release fetchDevLatest() throws IOException {
         String body;
         try {
-            body = getText(DEV_LATEST_URL);
+            body = getTextWithRepoFallback(DEV_LATEST_URL, LEGACY_DEV_LATEST_URL);
         } catch (Failure f) {
             if (f.getMessage() != null && f.getMessage().contains("HTTP 404")) {
                 return null;

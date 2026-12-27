@@ -139,13 +139,13 @@
     <string name="set_radxa_hud_bitrate_title">الحد الأقصى لمعدل بت بلوتوث Radxa</string>
     <string name="set_radxa_hud_bitrate_summary">%1$d kbps (~%2$d%% من رابط بلوتوث السيارة)</string>
     <string name="set_hud_screen_mirror_title">عكس الشاشة المركزية على AR-HUD</string>
-    <string name="set_hud_screen_mirror_summary">يعرض تطبيقات الشاشة المركزية (مثل Android Auto Waze الأصلي) على شاشة HUD باستخدام إعدادات OpenZeekr للقص والتكبير والسطوع النهاري والليلي</string>
+    <string name="set_hud_screen_mirror_summary">يعرض تطبيقات الشاشة المركزية (مثل Android Auto Waze الأصلي) على شاشة HUD باستخدام إعدادات ZeekrUnleashed للقص والتكبير والسطوع النهاري والليلي</string>
     <string name="set_hud_mirror_canvas_title">منطقة الالتقاط على الشاشة المركزية</string>
     <string name="set_hud_mirror_canvas_summary">اسحب الإطار أو أي حافة أو زاوية أو استخدم إصبعين لاختيار العرض والارتفاع المطلوب عرضهما على HUD (الافتراضي: ملء الشاشة)</string>
     <string name="set_hud_mirror_canvas_full_value" formatted="false">ملء الشاشة (100% × 100%)</string>
     <string name="set_hud_mirror_canvas_value">العرض %1$d%% · الارتفاع %2$d%%</string>
     <string name="set_hud_mirror_auto_bt_title">بدء عكس HUD تلقائياً عند اتصال البلوتوث</string>
-    <string name="set_hud_mirror_auto_bt_summary">يفتح تلقائياً نافذة تأكيد تسجيل الشاشة بنقرة واحدة عند اتصال هاتفك عبر البلوتوث (يُتخطى إذا كان بث OpenZeekr AA نشطاً)</string>
+    <string name="set_hud_mirror_auto_bt_summary">يفتح تلقائياً نافذة تأكيد تسجيل الشاشة بنقرة واحدة عند اتصال هاتفك عبر البلوتوث (يُتخطى إذا كان بث ZeekrUnleashed AA نشطاً)</string>
     <string name="set_hud_reverse_cam_title">عرض الكاميرا الخلفية على HUD عند الرجوع (R)</string>
     <string name="set_hud_reverse_cam_summary">يعرض الكاميرا الخلفية بشكل عريض ومتوسط مع الحفاظ على نسبة العرض إلى الارتفاع 1:1 على AR-HUD أثناء الرجوع للخلف</string>
     <string name="hud_mirror_canvas_editor_hint">اسحب للتحريك أو اسحب أي حافة/زاوية لضبط العرض والارتفاع بحرية أو استخدم إصبعين للتكبير</string>
@@ -776,7 +776,7 @@
     <string name="msg_select_photos_first">يُرجى تحديد الصور المراد مشاركتها أولًا</string>
     <string name="msg_no_photos_to_share">لا توجد صور للمشاركة</string>
     <string name="action_share_photos">مشاركة الصور</string>
-    <string name="msg_share_photo_subject">صور من Zeekr Shortcut</string>
+    <string name="msg_share_photo_subject">صور من ZeekrUnleashed Car</string>
     <string name="msg_no_share_target">لم يتم العثور على تطبيق للمشاركة</string>
     <string name="msg_file_unreadable">الملف غير موجود أو تتعذّر قراءته</string>
     <string name="nav_recording">الواجهة الرئيسية</string>
@@ -1134,8 +1134,8 @@
     <string name="upd_dev_none">لا يوجد إصدار Dev منشور بعد</string>
     <string name="diag_btn_refresh">إعادة الجمع</string>
     <string name="diag_send_phone_note">تقرير التشخيص ملف ‎.json. بعد حفظه على الهاتف، يمكن إرساله مباشرة إلى من يحتاج إليه.</string>
-    <string name="diag_bt_ready">ملف JSON للتشخيص جاهز (%1$s، %2$d KB، جسر BT: %3$s). اضغط \"Get Car Diagnostics JSON (BT)\" في OpenZeekr على هاتفك.</string>
-    <string name="diag_bt_not_paired">جسر BT غير مهيأ: قم بإقران OpenZeekr في إعدادات التنبيه عن بُعد أولاً.</string>
+    <string name="diag_bt_ready">ملف JSON للتشخيص جاهز (%1$s، %2$d KB، جسر BT: %3$s). اضغط \"Get Car Diagnostics JSON (BT)\" في ZeekrUnleashed على هاتفك.</string>
+    <string name="diag_bt_not_paired">جسر BT غير مهيأ: قم بإقران ZeekrUnleashed في إعدادات التنبيه عن بُعد أولاً.</string>
     <string name="diag_bt_failed">تعذّر تجهيز ملف JSON للتشخيص عبر BT: %1$s</string>
     <string name="diag_collecting">جارٍ جمع معلومات التشخيص…</string>
     <string name="diag_collect_failed">تعذّر جمع معلومات التشخيص</string>
@@ -1688,13 +1688,17 @@
     <string name="auto_sunshade_sunset_offset_title">زاوية الشمس للفتح مساءً</string>
     <string name="auto_sunshade_location_auto_fmt">%1$s (تحديث GPS تلقائي · انقر للتحديث)</string>
     <string name="auto_sunshade_location_refreshed">تم تحديث الإحداثيات من GPS السيارة</string>
-    <string name="oz_sync_group">إعدادات OpenZeekr المتزامنة (للقراءة فقط)</string>
-    <string name="oz_sync_managed_by_phone">تُدار عبر OpenZeekr على الهاتف — عدّلها هناك وزامنها</string>
+    <string name="oz_sync_group">إعدادات ZeekrUnleashed المتزامنة (للقراءة فقط)</string>
+    <string name="oz_sync_managed_by_phone">تُدار عبر ZeekrUnleashed على الهاتف — عدّلها هناك وزامنها</string>
     <string name="oz_sync_val_on">تشغيل</string>
     <string name="oz_sync_val_off">إيقاف</string>
     <string name="oz_sync_status_title">آخر مزامنة</string>
     <string name="oz_sync_status_synced">متزامن v%1$d · %2$s</string>
-    <string name="oz_sync_status_never">بانتظار أول مزامنة من OpenZeekr</string>
+    <string name="oz_sync_status_never">بانتظار أول مزامنة من ZeekrUnleashed</string>
+    <string name="oz_sync_sunshade_title">الستارة الشمسية التلقائية</string>
+    <string name="oz_sync_profiles_title">أوضاع القيادة</string>
+    <string name="oz_sync_sentry_title">وضع الحراسة التلقائي والمناطق الموثوقة</string>
+    <string name="oz_sync_hud_title">إعدادات AR-HUD و Radxa</string>
     <string name="oz_sync_rtd_title">الاستعداد للقيادة</string>
     <string name="oz_sync_rtd_summary">الوضع المريح افتراضياً: %1$s · تسليم التكييف: %2$s</string>
     <string name="oz_sync_deter_title">ردع وضع الحراسة</string>

@@ -455,7 +455,7 @@ public final class RadxaHudClient implements ScreenState.Listener {
             // Refresh idle watchdog timer on resume so Radxa has full grace to emit next frame.
             lastDataAtMs = SystemClock.elapsedRealtime();
         } else if (activeSocket != null && activeProto == PROTO_FRAMED_RXFD) {
-            statusSummary = "Paused (OpenZeekr BT transfer)";
+            statusSummary = "Paused (ZeekrUnleashed BT transfer)";
             diagDetail = String.format(Locale.US,
                     "bt=paused peer=%s mode=%s cap=%dk",
                     connectedPeer, modeDisplayName(desiredCodecMode), desiredBitrateKbps);
@@ -786,7 +786,7 @@ public final class RadxaHudClient implements ScreenState.Listener {
             } else if (ftype == FRAME_TYPE_STATS) {
                 // Keepalive / Radxa telemetry (8 bytes); idle watchdog already refreshed above.
                 if (len >= 7 && (payloadBuf[6] & 0xFF) == CMD_MODE_PAUSE && BT_YIELD.isPaused()) {
-                    statusSummary = "Paused (OpenZeekr BT transfer)";
+                    statusSummary = "Paused (ZeekrUnleashed BT transfer)";
                 }
             }
 
@@ -800,7 +800,7 @@ public final class RadxaHudClient implements ScreenState.Listener {
                 windowStartMs = now;
                 int cap = desiredBitrateKbps;
                 if (BT_YIELD.isPaused()) {
-                    statusSummary = "Paused (OpenZeekr BT transfer)";
+                    statusSummary = "Paused (ZeekrUnleashed BT transfer)";
                     diagDetail = String.format(Locale.US,
                             "bt=paused proto=RXFD peer=%s frames=%d cap=%dk",
                             peer, framesRx[0], cap);

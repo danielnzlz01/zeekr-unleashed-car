@@ -132,13 +132,13 @@
     <string name="set_radxa_hud_bitrate_title">Radxa Bluetooth bitrate cap</string>
     <string name="set_radxa_hud_bitrate_summary">%1$d kbps (~%2$d%% of car BT link)</string>
     <string name="set_hud_screen_mirror_title">Mirror center screen to AR-HUD</string>
-    <string name="set_hud_screen_mirror_summary">Projects center-screen apps (such as stock Android Auto Waze) onto the AR-HUD using your OpenZeekr crop, zoom, opacity, and day/night boost settings</string>
+    <string name="set_hud_screen_mirror_summary">Projects center-screen apps (such as stock Android Auto Waze) onto the AR-HUD using your ZeekrUnleashed crop, zoom, opacity, and day/night boost settings</string>
     <string name="set_hud_mirror_canvas_title">Capture area on center screen</string>
     <string name="set_hud_mirror_canvas_summary">Drag the box, any edge/corner, or pinch over Waze/AA to choose the exact width and height to project (default: full screen)</string>
     <string name="set_hud_mirror_canvas_full_value" formatted="false">Full screen (100% × 100%)</string>
     <string name="set_hud_mirror_canvas_value">Width %1$d%% · Height %2$d%%</string>
     <string name="set_hud_mirror_auto_bt_title">Auto-start HUD mirror on Bluetooth connect</string>
-    <string name="set_hud_mirror_auto_bt_summary">Automatically opens Android\'s 1-tap screen-capture prompt when your phone connects over Bluetooth (skips if OpenZeekr AA projection is active)</string>
+    <string name="set_hud_mirror_auto_bt_summary">Automatically opens Android\'s 1-tap screen-capture prompt when your phone connects over Bluetooth (skips if ZeekrUnleashed AA projection is active)</string>
     <string name="set_hud_reverse_cam_title">Show rear camera on HUD in Reverse (R)</string>
     <string name="set_hud_reverse_cam_summary">Projects a centered, wide, 1:1 aspect-ratio rear camera view onto the AR-HUD while in Reverse gear with smooth fade-out</string>
     <string name="hud_mirror_canvas_editor_hint">Drag inside to move, drag any edge or corner for custom width &amp; height, or pinch to scale (live HUD preview)</string>
@@ -764,7 +764,7 @@
     <string name="msg_select_photos_first">Select the photos to share first</string>
     <string name="msg_no_photos_to_share">No photos to share</string>
     <string name="action_share_photos">Share photos</string>
-    <string name="msg_share_photo_subject">Photos from Zeekr Shortcut</string>
+    <string name="msg_share_photo_subject">Photos from ZeekrUnleashed Car</string>
     <string name="msg_no_share_target">No app available to share with</string>
     <string name="msg_file_unreadable">File missing or unreadable</string>
 
@@ -1120,8 +1120,8 @@
     <string name="upd_dev_none">No dev build published yet</string>
     <string name="diag_btn_refresh">Collect again</string>
     <string name="diag_send_phone_note">The report is a .json file. Once it is on your phone, send it to whoever needs to see it.</string>
-    <string name="diag_bt_ready">Diagnostics JSON ready (%1$s, %2$d KB, BT bridge: %3$s). Tap \"Get Car Diagnostics JSON (BT)\" in OpenZeekr on your phone.</string>
-    <string name="diag_bt_not_paired">BT bridge not configured: pair OpenZeekr in Remote Alert settings first.</string>
+    <string name="diag_bt_ready">Diagnostics JSON ready (%1$s, %2$d KB, BT bridge: %3$s). Tap \"Get Car Diagnostics JSON (BT)\" in ZeekrUnleashed on your phone.</string>
+    <string name="diag_bt_not_paired">BT bridge not configured: pair ZeekrUnleashed in Remote Alert settings first.</string>
     <string name="diag_bt_failed">Failed to stage diagnostics JSON for BT: %1$s</string>
     <string name="diag_collecting">Collecting diagnostics…</string>
     <string name="diag_collect_failed">Can\'t collect diagnostics</string>
@@ -1650,13 +1650,17 @@
     <string name="auto_sunshade_sunset_offset_title">Afternoon open sun angle</string>
     <string name="auto_sunshade_location_auto_fmt">%1$s (auto GPS · tap to refresh)</string>
     <string name="auto_sunshade_location_refreshed">Coordinates refreshed from car GPS</string>
-    <string name="oz_sync_group">OpenZeekr Synced Settings (Read-Only)</string>
-    <string name="oz_sync_managed_by_phone">Managed by OpenZeekr on your phone — edit there and sync</string>
+    <string name="oz_sync_group">ZeekrUnleashed Synced Settings (Read-Only)</string>
+    <string name="oz_sync_managed_by_phone">Managed by ZeekrUnleashed on your phone — edit there and sync</string>
     <string name="oz_sync_val_on">On</string>
     <string name="oz_sync_val_off">Off</string>
     <string name="oz_sync_status_title">Last Sync</string>
     <string name="oz_sync_status_synced">Synced v%1$d · %2$s</string>
-    <string name="oz_sync_status_never">Waiting for first sync from OpenZeekr</string>
+    <string name="oz_sync_status_never">Waiting for first sync from ZeekrUnleashed</string>
+    <string name="oz_sync_sunshade_title">Auto Sunshade</string>
+    <string name="oz_sync_profiles_title">Drive Profiles</string>
+    <string name="oz_sync_sentry_title">Offline Auto-Sentry &amp; Trusted Areas</string>
+    <string name="oz_sync_hud_title">AR-HUD &amp; Radxa Presets</string>
     <string name="oz_sync_rtd_title">Ready-to-Drive</string>
     <string name="oz_sync_rtd_summary">Comfort default: %1$s · Climate handoff: %2$s</string>
     <string name="oz_sync_deter_title">Sentry Deterrence</string>

@@ -132,13 +132,13 @@
     <string name="set_radxa_hud_bitrate_title">Had kadar bit Bluetooth Radxa</string>
     <string name="set_radxa_hud_bitrate_summary">%1$d kbps (~%2$d%% pautan BT kereta)</string>
     <string name="set_hud_screen_mirror_title">Cerminkan skrin tengah ke AR-HUD</string>
-    <string name="set_hud_screen_mirror_summary">Memancarkan aplikasi skrin tengah (seperti Android Auto Waze asal) ke AR-HUD menggunakan tetapan potong, zum dan kecerahan siang/malam OpenZeekr</string>
+    <string name="set_hud_screen_mirror_summary">Memancarkan aplikasi skrin tengah (seperti Android Auto Waze asal) ke AR-HUD menggunakan tetapan potong, zum dan kecerahan siang/malam ZeekrUnleashed</string>
     <string name="set_hud_mirror_canvas_title">Kawasan tangkapan pada skrin tengah</string>
     <string name="set_hud_mirror_canvas_summary">Seret bingkai, mana-mana tepi/sudut, atau cubit untuk memilih lebar dan tinggi yang dipancarkan ke HUD (lalai: skrin penuh)</string>
     <string name="set_hud_mirror_canvas_full_value" formatted="false">Skrin penuh (100% × 100%)</string>
     <string name="set_hud_mirror_canvas_value">Lebar %1$d%% · Tinggi %2$d%%</string>
     <string name="set_hud_mirror_auto_bt_title">Mula automatik cermin HUD apabila Bluetooth bersambung</string>
-    <string name="set_hud_mirror_auto_bt_summary">Membuka gesaan kebenaran rakaman skrin 1-ketik Android secara automatik apabila telefon bersambung melalui Bluetooth (dilangkau jika OpenZeekr AA aktif)</string>
+    <string name="set_hud_mirror_auto_bt_summary">Membuka gesaan kebenaran rakaman skrin 1-ketik Android secara automatik apabila telefon bersambung melalui Bluetooth (dilangkau jika ZeekrUnleashed AA aktif)</string>
     <string name="set_hud_reverse_cam_title">Papar kamera belakang pada HUD semasa Undur (R)</string>
     <string name="set_hud_reverse_cam_summary">Memancarkan paparan kamera belakang lebar di tengah dengan nisbah aspek 1:1 tepat pada AR-HUD semasa gear undur dengan pudar keluar lancar</string>
     <string name="hud_mirror_canvas_editor_hint">Seret untuk gerak, seret mana-mana tepi/sudut untuk lebar &amp; tinggi bebas, atau cubit untuk skala (pratonton HUD langsung)</string>
@@ -755,7 +755,7 @@
     <string name="msg_select_photos_first">Pilih foto untuk dikongsi dahulu</string>
     <string name="msg_no_photos_to_share">Tiada foto untuk dikongsi</string>
     <string name="action_share_photos">Kongsi foto</string>
-    <string name="msg_share_photo_subject">Foto daripada Zeekr Shortcut</string>
+    <string name="msg_share_photo_subject">Foto daripada ZeekrUnleashed Car</string>
     <string name="msg_no_share_target">Tiada apl untuk berkongsi</string>
     <string name="msg_file_unreadable">Fail hilang atau tidak boleh dibaca</string>
 
@@ -1100,8 +1100,8 @@
     <string name="upd_dev_none">Tiada binaan Dev diterbitkan lagi</string>
     <string name="diag_btn_refresh">Kumpul semula</string>
     <string name="diag_send_phone_note">Laporan ialah fail .json. Setelah ada di telefon, hantar kepada sesiapa yang perlu melihatnya.</string>
-    <string name="diag_bt_ready">JSON diagnostik sedia (%1$s, %2$d KB, jambatan BT: %3$s). Ketik \"Get Car Diagnostics JSON (BT)\" dalam OpenZeekr pada telefon anda.</string>
-    <string name="diag_bt_not_paired">Jambatan BT belum dikonfigurasi: pasangkan OpenZeekr dalam tetapan Amaran Jauh dahulu.</string>
+    <string name="diag_bt_ready">JSON diagnostik sedia (%1$s, %2$d KB, jambatan BT: %3$s). Ketik \"Get Car Diagnostics JSON (BT)\" dalam ZeekrUnleashed pada telefon anda.</string>
+    <string name="diag_bt_not_paired">Jambatan BT belum dikonfigurasi: pasangkan ZeekrUnleashed dalam tetapan Amaran Jauh dahulu.</string>
     <string name="diag_bt_failed">Gagal menyediakan JSON diagnostik untuk BT: %1$s</string>
     <string name="diag_collecting">Mengumpul maklumat diagnostik…</string>
     <string name="diag_collect_failed">Tidak dapat mengumpul maklumat diagnostik</string>
@@ -1624,13 +1624,17 @@
     <string name="auto_sunshade_sunset_offset_title">Sudut matahari buka petang</string>
     <string name="auto_sunshade_location_auto_fmt">%1$s (GPS auto · ketik untuk segar semula)</string>
     <string name="auto_sunshade_location_refreshed">Koordinat dikemas kini daripada GPS kereta</string>
-    <string name="oz_sync_group">Tetapan Disegerakkan OpenZeekr (Baca Sahaja)</string>
-    <string name="oz_sync_managed_by_phone">Diuruskan oleh OpenZeekr pada telefon — ubah di sana dan segerakkan</string>
+    <string name="oz_sync_group">Tetapan Disegerakkan ZeekrUnleashed (Baca Sahaja)</string>
+    <string name="oz_sync_managed_by_phone">Diuruskan oleh ZeekrUnleashed pada telefon — ubah di sana dan segerakkan</string>
     <string name="oz_sync_val_on">Hidup</string>
     <string name="oz_sync_val_off">Mati</string>
     <string name="oz_sync_status_title">Segerakan Terakhir</string>
     <string name="oz_sync_status_synced">Disegerakkan v%1$d · %2$s</string>
-    <string name="oz_sync_status_never">Menunggu penyegerakan pertama daripada OpenZeekr</string>
+    <string name="oz_sync_status_never">Menunggu penyegerakan pertama daripada ZeekrUnleashed</string>
+    <string name="oz_sync_sunshade_title">Bidai Suria Auto</string>
+    <string name="oz_sync_profiles_title">Profil Pemanduan</string>
+    <string name="oz_sync_sentry_title">Auto-Sentry Luar Talian &amp; Zon Dipercayai</string>
+    <string name="oz_sync_hud_title">Pratetap AR-HUD &amp; Radxa</string>
     <string name="oz_sync_rtd_title">Sedia Memandu</string>
     <string name="oz_sync_rtd_summary">Mod Comfort lalai: %1$s · Sambung HVAC: %2$s</string>
     <string name="oz_sync_deter_title">Pencegahan Sentry</string>
