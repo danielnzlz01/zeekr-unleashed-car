@@ -253,6 +253,38 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
         }
     }
 
+    /** Tight freshness window for physical entry commands over ntfy so delayed cellular packets never open doors/windows later. */
+    public static final long MAX_ENTRY_COMMAND_AGE_SEC = 30L;
+
+    /** True for quick actions that physically open a door, window, frunk, or charge port. */
+    public static boolean isPhysicalEntryAction(String action) {
+        if (action == null) return false;
+        switch (action.trim().toLowerCase(Locale.ROOT)) {
+            case "open_doors":
+            case "open_driver_door":
+            case "open_passenger_door":
+            case "open_rear_left_door":
+            case "open_rear_right_door":
+            case "open_frunk":
+            case "window_open":
+            case "window_vent":
+            case "charge_port":
+            case "charge_port_open":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Result of authenticating an incoming ntfy command envelope. */
+    public enum AuthStatus {
+        NONE,
+        PLAIN,
+        AUTHENTICATED,
+        REJECTED_BAD_SIG,
+        REJECTED_UNSIGNED
+    }
+
     /** 解析并校验过时效的单条远程抓拍或车机联动指令。 */
     public static final class CommandSpec {
         public final CommandKind kind;
@@ -271,10 +303,12 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
         public final long cfgVersion;
         public final JsonObject rawPayload;
         public final String attachmentUrl;
+        /** True iff decrypted & authenticated via ZUE2 AES-256-GCM pairing key over ntfy. */
+        public final boolean authenticatedE2e;
 
         CommandSpec(CommandKind kind, String reqId, ViewMode view, QualityTier quality,
                     long timestampSec, long eventTimeSec, String eventId, String sunshadeAction) {
-            this(kind, reqId, view, quality, timestampSec, eventTimeSec, eventId, sunshadeAction, false, 0, 0, -1, -1, 0L, null, "");
+            this(kind, reqId, view, quality, timestampSec, eventTimeSec, eventId, sunshadeAction, false, 0, 0, -1, -1, 0L, null, "", false);
         }
 
         CommandSpec(CommandKind kind, String reqId, ViewMode view, QualityTier quality,
@@ -282,7 +316,7 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                     int sunriseOffsetMin, int sunsetOffsetMin, long cfgVersion, JsonObject rawPayload,
                     String attachmentUrl) {
             this(kind, reqId, view, quality, timestampSec, eventTimeSec, eventId, sunshadeAction,
-                    false, sunriseOffsetMin, sunsetOffsetMin, -1, -1, cfgVersion, rawPayload, attachmentUrl);
+                    false, sunriseOffsetMin, sunsetOffsetMin, -1, -1, cfgVersion, rawPayload, attachmentUrl, false);
         }
 
         CommandSpec(CommandKind kind, String reqId, ViewMode view, QualityTier quality,
@@ -292,6 +326,18 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                     int amCloseElevDeg, int pmOpenElevDeg,
                     long cfgVersion, JsonObject rawPayload,
                     String attachmentUrl) {
+            this(kind, reqId, view, quality, timestampSec, eventTimeSec, eventId, sunshadeAction,
+                    sunshadeAuto, sunriseOffsetMin, sunsetOffsetMin, amCloseElevDeg, pmOpenElevDeg,
+                    cfgVersion, rawPayload, attachmentUrl, false);
+        }
+
+        CommandSpec(CommandKind kind, String reqId, ViewMode view, QualityTier quality,
+                    long timestampSec, long eventTimeSec, String eventId, String sunshadeAction,
+                    boolean sunshadeAuto,
+                    int sunriseOffsetMin, int sunsetOffsetMin,
+                    int amCloseElevDeg, int pmOpenElevDeg,
+                    long cfgVersion, JsonObject rawPayload,
+                    String attachmentUrl, boolean authenticatedE2e) {
             this.kind = kind;
             this.reqId = reqId;
             this.view = view;
@@ -308,6 +354,7 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
             this.cfgVersion = Math.max(0L, cfgVersion);
             this.rawPayload = rawPayload;
             this.attachmentUrl = attachmentUrl == null ? "" : attachmentUrl;
+            this.authenticatedE2e = authenticatedE2e;
         }
 
         /**
@@ -318,8 +365,80 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
             return parseDirectJson(line, nowEpochSec, false);
         }
 
+        /**
+         * Parses an ntfy NDJSON line with optional ZUE2 AES-256-GCM decryption & strict command auth.
+         * Populates {@code authOut[0]} (if non-null and length &gt;= 1) so the caller can auto-lock
+         * paired mode on valid encrypted commands and alert on repeated unauthorized attempts.
+         */
+        public static CommandSpec parseNtfyLine(String line, long nowEpochSec,
+                                                String e2eKey, String cmdTopic,
+                                                boolean strictAuth, AuthStatus[] authOut) {
+            if (authOut != null && authOut.length > 0) {
+                authOut[0] = AuthStatus.NONE;
+            }
+            if (line == null || line.trim().isEmpty()) {
+                return null;
+            }
+            try {
+                JsonElement rootEl = JsonParser.parseString(line.trim());
+                if (!rootEl.isJsonObject()) return null;
+                JsonObject root = rootEl.getAsJsonObject();
+                String eventType = getString(root, "event");
+                if (!eventType.isEmpty() && !"message".equals(eventType)) {
+                    return null;
+                }
+                String innerMsg = !eventType.isEmpty() ? getString(root, "message") : line.trim();
+                if (innerMsg.isEmpty()) return null;
+
+                boolean encrypted = com.kooo.evcam.alarm.ntfy.NtfyCrypto.isEncryptedEnvelope(innerMsg);
+                boolean authenticated = false;
+                String effectiveInner = innerMsg;
+                if (encrypted) {
+                    String decrypted = com.kooo.evcam.alarm.ntfy.NtfyCrypto.decryptCommand(e2eKey, cmdTopic, innerMsg);
+                    if (decrypted == null) {
+                        if (authOut != null && authOut.length > 0) {
+                            authOut[0] = AuthStatus.REJECTED_BAD_SIG;
+                        }
+                        return null;
+                    }
+                    authenticated = true;
+                    effectiveInner = decrypted;
+                    if (authOut != null && authOut.length > 0) {
+                        authOut[0] = AuthStatus.AUTHENTICATED;
+                    }
+                } else {
+                    if (strictAuth) {
+                        if (authOut != null && authOut.length > 0) {
+                            authOut[0] = AuthStatus.REJECTED_UNSIGNED;
+                        }
+                        return null;
+                    }
+                    if (authOut != null && authOut.length > 0) {
+                        authOut[0] = AuthStatus.PLAIN;
+                    }
+                }
+
+                // Re-package into a copy of the outer ntfy envelope (preserving server time & attachment)
+                if (!eventType.isEmpty()) {
+                    JsonObject unwrapped = root.deepCopy();
+                    unwrapped.addProperty("message", effectiveInner);
+                    return parseDirectJsonInternal(unwrapped.toString(), nowEpochSec, false, authenticated, true);
+                }
+                return parseDirectJsonInternal(effectiveInner, nowEpochSec, false, authenticated, true);
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+
         /** Parses either an ntfy NDJSON envelope or a direct Bluetooth RFCOMM command JSON. */
         public static CommandSpec parseDirectJson(String line, long nowEpochSec, boolean hasDirectBinary) {
+            return parseDirectJsonInternal(line, nowEpochSec, hasDirectBinary, false, false);
+        }
+
+        private static CommandSpec parseDirectJsonInternal(String line, long nowEpochSec,
+                                                           boolean hasDirectBinary,
+                                                           boolean authenticatedE2e,
+                                                           boolean fromNtfy) {
             if (line == null || line.trim().isEmpty()) {
                 return null;
             }
@@ -356,12 +475,18 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                 String reqId = sanitizeToken(getString(payload, "reqId"), 40);
                 if (reqId.isEmpty()) return null;
 
+                String carAction = kind == CommandKind.CAR_ACTION
+                        ? getString(payload, "action").toLowerCase(Locale.ROOT)
+                        : "";
+
                 // Prefer ntfy server envelope timestamp (`outerTimeSec`) when available so phone-vs-car
                 // clock skew cannot silently drop valid commands; direct BT JSON has outerTimeSec == 0.
                 long cmdTs = getLong(payload, "ts", outerTimeSec);
                 long effectiveTs = outerTimeSec > 0L ? outerTimeSec : cmdTs;
                 long maxAgeSec;
-                if (kind == CommandKind.SUNSHADE_CFG || kind == CommandKind.CAR_CFG
+                if (fromNtfy && kind == CommandKind.CAR_ACTION && isPhysicalEntryAction(carAction)) {
+                    maxAgeSec = MAX_ENTRY_COMMAND_AGE_SEC;
+                } else if (kind == CommandKind.SUNSHADE_CFG || kind == CommandKind.CAR_CFG
                         || kind == CommandKind.SAVE_DETER_AUDIO) {
                     maxAgeSec = 24L * 3600L;
                 } else if (kind == CommandKind.CLIMATE_HANDOFF) {
@@ -393,8 +518,7 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                     }
                 }
                 if (kind == CommandKind.CAR_ACTION) {
-                    String act = getString(payload, "action").toLowerCase(Locale.ROOT);
-                    if (!CarMoves.isKnownQuickAction(act)) {
+                    if (!CarMoves.isKnownQuickAction(carAction)) {
                         return null;
                     }
                 }
@@ -454,7 +578,7 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                 String eventId = sanitizeToken(getString(payload, "eventId"), 32);
                 return new CommandSpec(kind, reqId, view, quality, effectiveTs, eventTimeSec, eventId,
                         sunshadeAction, sunshadeAuto, riseOffset, setOffset, amElevDeg, pmElevDeg,
-                        cfgVersion, payload, attUrl);
+                        cfgVersion, payload, attUrl, authenticatedE2e);
             } catch (RuntimeException e) {
                 return null;
             }
@@ -2152,15 +2276,55 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
         }
     }
 
+    private static final long AUTH_REJECT_WINDOW_MS = 5L * 60_000L;
+    private static final int AUTH_REJECT_ALERT_THRESHOLD = 3;
+    private static final long AUTH_REJECT_ALERT_COOLDOWN_MS = 30L * 60_000L;
+    private final java.util.ArrayDeque<Long> recentAuthRejectMs = new java.util.ArrayDeque<>();
+    private volatile long lastAuthAlertSentMs = 0L;
+
+    private void noteRejectedNtfyCommand(AlertStore store, AuthStatus status) {
+        long now = SystemClock.elapsedRealtime();
+        int count;
+        boolean shouldAlert = false;
+        synchronized (recentAuthRejectMs) {
+            while (!recentAuthRejectMs.isEmpty() && (now - recentAuthRejectMs.peekFirst()) > AUTH_REJECT_WINDOW_MS) {
+                recentAuthRejectMs.pollFirst();
+            }
+            recentAuthRejectMs.addLast(now);
+            count = recentAuthRejectMs.size();
+            if (count >= AUTH_REJECT_ALERT_THRESHOLD
+                    && (lastAuthAlertSentMs == 0L || (now - lastAuthAlertSentMs) >= AUTH_REJECT_ALERT_COOLDOWN_MS)) {
+                lastAuthAlertSentMs = now;
+                shouldAlert = true;
+            }
+        }
+        BlackBox.noteImportant("Remote bridge: rejected ntfy command (" + status + ", count5m=" + count + ")");
+        if (shouldAlert && store != null) {
+            ntfyWorker.execute(() -> {
+                AlertChannel ch = store.channel();
+                ch.sendText(
+                        "Security warning: unauthorized ntfy commands",
+                        "Blocked " + count + " unsigned or tampered commands in 5 min. Consider rotating your ntfy topic in ZeekrUnleashed Car → Settings → Sentry Alerts.",
+                        NtfyRequest.TAGS_ALARM,
+                        NtfyRequest.PRIORITY
+                );
+            });
+        }
+    }
+
     private void runStreamLoop(long gen) {
         long backoffMs = STREAM_BACKOFF_INITIAL_MS;
         while (gen == streamGeneration && !Thread.currentThread().isInterrupted()) {
             streamInBackoff = false;
             AlertStore store = AlertStore.of(app);
-            String url = NtfyRequest.commandStreamUrl(store.server(), store.topic());
+            String topic = store.topic();
+            String cmdTopic = NtfyRequest.commandTopic(topic);
+            String url = NtfyRequest.commandStreamUrl(store.server(), topic);
             if (url.isEmpty() || !canListenNow()) {
                 break;
             }
+            // Ensure a 256-bit E2E key exists for this topic (never logged or exported).
+            String e2eKey = store.ensureE2eKey();
             HttpURLConnection conn = null;
             boolean cleanEof = false;
             boolean httpError = false;
@@ -2185,10 +2349,21 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                     try (BufferedReader reader = new BufferedReader(
                             new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                         String line;
+                        AuthStatus[] authOut = new AuthStatus[1];
                         while (gen == streamGeneration && (line = reader.readLine()) != null) {
                             lastStreamActivityMs = SystemClock.elapsedRealtime();
-                            CommandSpec spec = CommandSpec.parseNdjsonLine(line, System.currentTimeMillis() / 1000L);
+                            boolean strictAuth = store.e2ePaired();
+                            CommandSpec spec = CommandSpec.parseNtfyLine(
+                                    line, System.currentTimeMillis() / 1000L,
+                                    e2eKey, cmdTopic, strictAuth, authOut);
+                            if (authOut[0] == AuthStatus.REJECTED_BAD_SIG || authOut[0] == AuthStatus.REJECTED_UNSIGNED) {
+                                noteRejectedNtfyCommand(store, authOut[0]);
+                                continue;
+                            }
                             if (spec != null) {
+                                if (spec.authenticatedE2e) {
+                                    store.markE2ePaired();
+                                }
                                 main.post(() -> handleCommandOnMain(spec));
                             }
                         }
@@ -2279,6 +2454,15 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
             }
             long appliedVer = CarConfigStore.of(app).applyRemoteConfig(
                     app, spec.rawPayload, System.currentTimeMillis());
+            if (sink != null && spec.rawPayload != null && spec.rawPayload.has("e2eAck")
+                    && spec.rawPayload.get("e2eAck").isJsonPrimitive()) {
+                try {
+                    if (spec.rawPayload.get("e2eAck").getAsBoolean()) {
+                        AlertStore.of(app).markE2ePaired();
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
             BlackBox.note("Car config: synced phone profile v=" + appliedVer + (sink != null ? " (BT)" : ""));
             com.kooo.evcam.automation.ReadyToDrive.configUpdated(app);
             com.kooo.evcam.automation.AirRecircKeeper.configUpdated(app);
@@ -2965,7 +3149,21 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
             CarConfigStore cfgStore = CarConfigStore.of(app);
             String json = buildCurrentLiveStatusJson(cfgStore);
             if (sink != null) {
-                sink.onReply(true, reqId, statusReplyTags(reqId), "Live car status", json, cfgStore.cfgVersion(), null);
+                // Local Bluetooth RFCOMM only (never over ntfy): bootstrap the 256-bit E2E key seamlessly.
+                String btJson = json;
+                try {
+                    String e2eKey = AlertStore.of(app).ensureE2eKey();
+                    if (!e2eKey.isEmpty()) {
+                        JsonElement el = JsonParser.parseString(json);
+                        if (el.isJsonObject()) {
+                            JsonObject obj = el.getAsJsonObject();
+                            obj.addProperty("e2eKey", e2eKey);
+                            btJson = obj.toString();
+                        }
+                    }
+                } catch (RuntimeException ignored) {
+                }
+                sink.onReply(true, reqId, statusReplyTags(reqId), "Live car status", btJson, cfgStore.cfgVersion(), null);
                 return;
             }
             ntfyWorker.execute(() -> {
@@ -3529,10 +3727,13 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                 (ok, detail) -> sendWarnAck(spec.reqId, ok, detail, sink));
     }
 
-    private static byte[] downloadBoundedAudioWav(String urlStr, int maxBytes) {
+    private byte[] downloadBoundedAudioWav(String urlStr, int maxBytes) {
         if (urlStr == null || !urlStr.toLowerCase(Locale.ROOT).startsWith("https://")) {
             return null;
         }
+        int wireMax = maxBytes + com.kooo.evcam.alarm.ntfy.NtfyCrypto.MEDIA_MAGIC.length
+                + com.kooo.evcam.alarm.ntfy.NtfyCrypto.IV_BYTES
+                + com.kooo.evcam.alarm.ntfy.NtfyCrypto.GCM_TAG_BYTES + 32;
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
@@ -3549,12 +3750,19 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
                 int total = 0;
                 while ((n = in.read(buf)) > 0) {
                     total += n;
-                    if (total > maxBytes) {
+                    if (total > wireMax) {
                         return null;
                     }
                     out.write(buf, 0, n);
                 }
-                return out.toByteArray();
+                byte[] raw = out.toByteArray();
+                if (com.kooo.evcam.alarm.ntfy.NtfyCrypto.isEncryptedMedia(raw)) {
+                    AlertStore store = AlertStore.of(app);
+                    String cmdTopic = NtfyRequest.commandTopic(store.topic());
+                    byte[] dec = com.kooo.evcam.alarm.ntfy.NtfyCrypto.decryptMedia(store.e2eKey(), cmdTopic, raw);
+                    return (dec != null && dec.length <= maxBytes) ? dec : null;
+                }
+                return raw.length <= maxBytes ? raw : null;
             }
         } catch (IOException | RuntimeException e) {
             return null;
@@ -3578,6 +3786,24 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
         });
     }
 
+    /**
+     * Pure Layer 2 safety policy for ntfy-originated {@code car_action} commands (local Bluetooth
+     * commands from inside the cabin bypass this gate). Returns {@code null} when allowed, or a
+     * human-readable refusal reason when blocked.
+     */
+    public static String evaluateNtfyCarActionPolicy(String action, boolean authenticatedE2e, boolean drivingNow) {
+        if (!isPhysicalEntryAction(action)) {
+            return null;
+        }
+        if (!authenticatedE2e) {
+            return "Blocked: encrypted pairing key required for remote entry actions";
+        }
+        if (drivingNow) {
+            return "Blocked: vehicle is in motion";
+        }
+        return null;
+    }
+
     private void handleCarActionCommand(CommandSpec spec, ReplySink sink) {
         String action = "";
         if (spec.rawPayload != null && spec.rawPayload.has("action")
@@ -3588,8 +3814,16 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
             sendActionAck(spec.reqId, action, CarMoves.Result.UNAVAILABLE, "unknown action", sink);
             return;
         }
+        if (sink == null) {
+            String refusal = evaluateNtfyCarActionPolicy(action, spec.authenticatedE2e, isDrivingNow());
+            if (refusal != null) {
+                BlackBox.noteImportant("Remote car_action refused (" + action + "): " + refusal);
+                sendActionAck(spec.reqId, action, CarMoves.Result.UNAVAILABLE, refusal, null);
+                return;
+            }
+        }
         final String act = action;
-        BlackBox.note("远程车控：执行 car_action=" + act + (sink != null ? " (BT)" : ""));
+        BlackBox.note("远程车控：执行 car_action=" + act + (sink != null ? " (BT)" : " (ntfy-e2e)"));
         CarMoves.runQuickAction(app, act,
                 (res, detail) -> sendActionAck(spec.reqId, act, res, detail, sink));
     }

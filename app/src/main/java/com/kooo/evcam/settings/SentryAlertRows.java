@@ -256,8 +256,8 @@ final class SentryAlertRows {
 
         Runnable render = () -> {
             AlertStore store = store(context);
-            Bitmap code = QrCode.encode(NtfyRequest.deepLink(store.server(), store.topic(),
-                    context.getString(R.string.app_name)), QR_SIZE_PX);
+            Bitmap code = QrCode.encode(NtfyRequest.deepLinkWithKey(store.server(), store.topic(),
+                    context.getString(R.string.app_name), store.ensureE2eKey()), QR_SIZE_PX);
             qr.setImageBitmap(code);
             // 画不出来时那一格是白的，看上去和「界面坏了」没区别 —— 说出来
             failed.setVisibility(code == null ? View.VISIBLE : View.GONE);
