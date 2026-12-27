@@ -59,6 +59,8 @@ public final class AlertStore {
     private static final String KEY_LAST_OK = "last_ok";
     private static final String KEY_LAST_KIND = "last_kind";
     private static final String KEY_LAST_CODE = "last_code";
+    private static final String KEY_E2E_KEY = "e2e_key";
+    private static final String KEY_E2E_PAIRED = "e2e_paired";
 
     private final SharedPreferences prefs;
 
@@ -150,9 +152,45 @@ public final class AlertStore {
     public String newTopic(long now, long installedAt, String buildSalt) {
         int round = prefs.getInt(KEY_TOPIC_ROUND, 0) + 1;
         String topic = NtfyRequest.generateTopic(now, installedAt, round, buildSalt);
+        String freshKey = com.kooo.evcam.alarm.ntfy.NtfyCrypto.generateKey();
         prefs.edit().putInt(KEY_TOPIC_ROUND, round).putString(KEY_NTFY_TOPIC, topic)
-                .putString(KEY_NTFY_RISK, NtfyRisk.ackFor(topic)).apply();
+                .putString(KEY_NTFY_RISK, NtfyRisk.ackFor(topic))
+                .putString(KEY_E2E_KEY, freshKey)
+                .putBoolean(KEY_E2E_PAIRED, false)
+                .apply();
         return topic;
+    }
+
+    /** Returns the stored 256-bit E2E pairing key (43-char base64url), or empty string if none yet. */
+    public String e2eKey() {
+        String k = prefs.getString(KEY_E2E_KEY, "");
+        return com.kooo.evcam.alarm.ntfy.NtfyCrypto.isValidKey(k) ? k.trim() : "";
+    }
+
+    /** Ensures a 256-bit E2E pairing key exists whenever a topic is configured (never logged or backed up). */
+    public String ensureE2eKey() {
+        String existing = e2eKey();
+        if (!existing.isEmpty()) {
+            return existing;
+        }
+        if (!NtfyRequest.looksLikeTopic(topic())) {
+            return "";
+        }
+        String fresh = com.kooo.evcam.alarm.ntfy.NtfyCrypto.generateKey();
+        prefs.edit().putString(KEY_E2E_KEY, fresh).apply();
+        return fresh;
+    }
+
+    /** True once ZeekrUnleashed on the phone has confirmed possession of the current {@link #e2eKey()}. */
+    public boolean e2ePaired() {
+        return !e2eKey().isEmpty() && prefs.getBoolean(KEY_E2E_PAIRED, false);
+    }
+
+    /** Locks strict command auth and enables E2E encrypted replies & Sentry photos once phone proves key possession. */
+    public void markE2ePaired() {
+        if (!e2eKey().isEmpty() && !prefs.getBoolean(KEY_E2E_PAIRED, false)) {
+            prefs.edit().putBoolean(KEY_E2E_PAIRED, true).apply();
+        }
     }
 
     /** 话题的最后 4 位（界面上「尾号 a1b2」）；没有话题时是空串。The last four characters of the topic. */
@@ -163,7 +201,9 @@ public final class AlertStore {
 
     /** 发提醒用的出口。The exit alerts go through. */
     public AlertChannel channel() {
-        return new NtfyChannel(server(), topic(), prefs.getString(KEY_NTFY_RISK, ""));
+        String key = e2eKey();
+        boolean encryptOut = !key.isEmpty() && prefs.getBoolean(KEY_E2E_PAIRED, false);
+        return new NtfyChannel(server(), topic(), prefs.getString(KEY_NTFY_RISK, ""), key, encryptOut);
     }
 
     // ================================================================= 上一次提醒

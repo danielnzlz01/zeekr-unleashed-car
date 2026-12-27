@@ -361,6 +361,18 @@ public final class NtfyRequest {
     }
 
     /**
+     * ZeekrUnleashed pairing QR URI: extends {@link #deepLink(String, String, String)} with the
+     * 256-bit E2E key ({@code k=...}) so scanning the QR pairs both topic and cryptographic key.
+     */
+    public static String deepLinkWithKey(String server, String topic, String display, String e2eKey) {
+        String base = deepLink(server, topic, display);
+        if (base.isEmpty() || !NtfyCrypto.isValidKey(e2eKey)) {
+            return base;
+        }
+        return base + (base.indexOf('?') >= 0 ? "&k=" : "?k=") + encode(e2eKey.trim());
+    }
+
+    /**
      * 派生手机命令副通道名（{@code <topic>-cmd}，保证不超过 64 字符上限）。
      */
     public static String commandTopic(String topic) {

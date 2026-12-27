@@ -82,14 +82,18 @@ public final class NtfySender {
         if (jpeg == null || jpeg.length == 0) {
             return AlertChannel.Result.fail(AlertChannel.Kind.NOT_CONFIGURED, 0, "no picture");
         }
+        boolean encrypted = NtfyCrypto.isEncryptedMedia(jpeg);
         String effectiveName = (filename == null || filename.trim().isEmpty())
-                ? "alert_" + System.currentTimeMillis() + ".jpg"
+                ? "alert_" + System.currentTimeMillis() + (encrypted ? ".zue" : ".jpg")
                 : filename.trim();
+        if (encrypted && effectiveName.toLowerCase(java.util.Locale.ROOT).endsWith(".jpg")) {
+            effectiveName = effectiveName.substring(0, effectiveName.length() - 4) + ".zue";
+        }
         String url = NtfyRequest.photoUrl(server, topic, title, caption, effectiveName, tags, priority);
         if (url.isEmpty()) {
             return AlertChannel.Result.fail(AlertChannel.Kind.NOT_CONFIGURED, 0, "server or topic not usable");
         }
-        return publish("PUT", url, jpeg, "image/jpeg");
+        return publish("PUT", url, jpeg, encrypted ? "application/octet-stream" : "image/jpeg");
     }
 
     private static AlertChannel.Result publish(String method, String url, byte[] body, String type) {

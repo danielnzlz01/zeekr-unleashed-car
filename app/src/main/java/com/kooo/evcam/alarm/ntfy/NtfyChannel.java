@@ -36,6 +36,8 @@ public final class NtfyChannel implements AlertChannel {
     private final String server;
     private final String topic;
     private final String riskAck;
+    private final String e2eKey;
+    private final boolean e2eEncryptOutgoing;
 
     /**
      * @param server  存着的服务器（空的是默认的那一个）
@@ -43,9 +45,15 @@ public final class NtfyChannel implements AlertChannel {
      * @param riskAck 存着的同意记号（{@link NtfyRisk#ackFor}）
      */
     public NtfyChannel(String server, String topic, String riskAck) {
+        this(server, topic, riskAck, "", false);
+    }
+
+    public NtfyChannel(String server, String topic, String riskAck, String e2eKey, boolean e2eEncryptOutgoing) {
         this.server = server == null ? "" : server.trim();
         this.topic = topic == null ? "" : topic.trim();
         this.riskAck = riskAck == null ? "" : riskAck.trim();
+        this.e2eKey = e2eKey == null ? "" : e2eKey.trim();
+        this.e2eEncryptOutgoing = e2eEncryptOutgoing && NtfyCrypto.isValidKey(this.e2eKey);
     }
 
     @Override
@@ -80,7 +88,21 @@ public final class NtfyChannel implements AlertChannel {
         if (blocked != Kind.OK) {
             return Result.fail(blocked, 0, blocked.name());
         }
-        return NtfySender.sendPhoto(server, topic, title, caption, jpeg, tags, filename, priority);
+        byte[] payloadBytes = jpeg;
+        String effectiveCaption = caption;
+        if (e2eEncryptOutgoing && jpeg != null && jpeg.length > 0) {
+            byte[] enc = NtfyCrypto.encryptMedia(e2eKey, topic, jpeg);
+            if (enc != null) {
+                payloadBytes = enc;
+            }
+            if (caption != null && !caption.isEmpty()) {
+                String encCap = NtfyCrypto.encryptReply(e2eKey, topic, caption);
+                if (encCap != null) {
+                    effectiveCaption = encCap;
+                }
+            }
+        }
+        return NtfySender.sendPhoto(server, topic, title, effectiveCaption, payloadBytes, tags, filename, priority);
     }
 
     @Override
@@ -94,6 +116,13 @@ public final class NtfyChannel implements AlertChannel {
         if (blocked != Kind.OK) {
             return Result.fail(blocked, 0, blocked.name());
         }
-        return NtfySender.sendText(server, topic, title, text, tags, priority);
+        String effectiveText = text;
+        if (e2eEncryptOutgoing && text != null && !text.isEmpty()) {
+            String enc = NtfyCrypto.encryptReply(e2eKey, topic, text);
+            if (enc != null) {
+                effectiveText = enc;
+            }
+        }
+        return NtfySender.sendText(server, topic, title, effectiveText, tags, priority);
     }
 }
