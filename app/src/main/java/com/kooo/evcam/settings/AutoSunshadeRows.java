@@ -145,11 +145,27 @@ final class AutoSunshadeRows {
             } else {
                 parts.add("Steer heat: " + offText);
             }
+            List<CarConfigStore.MassagePickupZone> pickupZones = cfg.massagePickupZones();
+            CarConfigStore.VipMassageSession activeVip = cfg.activeVipMassageSession(System.currentTimeMillis());
             if (cfg.autoDriverMassageEnabled()) {
-                parts.add("Massage +" + cfg.autoMassageDelayMin() + "m ("
+                parts.add("Massage +" + cfg.autoMassageDelayMin() + "m occ ("
                         + formatSeats(cfg.autoMassageSeats()) + ", L" + cfg.autoMassageLevel() + ")");
+            } else if (!pickupZones.isEmpty()) {
+                parts.add("Massage: Pickup only (L" + cfg.autoMassageLevel() + ")");
             } else {
                 parts.add("Massage: " + offText);
+            }
+            if (!pickupZones.isEmpty()) {
+                int vipCount = 0;
+                for (CarConfigStore.MassagePickupZone z : pickupZones) {
+                    if (z.isVip()) vipCount++;
+                }
+                String zp = "Pickup zones: " + pickupZones.size()
+                        + (vipCount > 0 ? " (" + vipCount + " VIP)" : "");
+                if (activeVip != null) {
+                    zp += " [VIP active: " + (activeVip.zoneName.isEmpty() ? "Zone" : activeVip.zoneName) + "]";
+                }
+                parts.add(zp);
             }
             rtdRow.setSummary(joinBullets(parts));
         }

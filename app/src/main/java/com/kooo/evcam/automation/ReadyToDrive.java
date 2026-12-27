@@ -106,8 +106,8 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
     private int comfortFailCount;
     private long lastComfortAttemptElapsedMs;
     private boolean appliedSeatComfortThisTrip;
-    private boolean appliedMassageThisTrip;
-    private long driveStartedElapsedMs;
+    private final SeatMassageEngine massageEngine = new SeatMassageEngine();
+    private boolean vipSessionLoaded;
     private boolean handoffInFlight;
     private int handoffFailCount;
     private Integer pendingBrakeAssistCode;
@@ -160,6 +160,7 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
         Context appCtx = context.getApplicationContext();
         INSTANCE.main.post(() -> {
             INSTANCE.app = appCtx;
+            INSTANCE.ensureVipSessionLoaded(CarConfigStore.of(appCtx));
             if (!INSTANCE.installed) {
                 INSTANCE.installed = true;
                 ScreenState.addListener(INSTANCE);
@@ -174,6 +175,10 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
         INSTANCE.main.post(() -> {
             INSTANCE.app = appCtx;
             INSTANCE.handoffFailCount = 0;
+            CarConfigStore store = CarConfigStore.of(appCtx);
+            INSTANCE.massageEngine.restorePersistedVipSession(
+                    store.activeVipMassageSession(System.currentTimeMillis()));
+            INSTANCE.vipSessionLoaded = true;
             INSTANCE.scheduleCheck(500L);
         });
     }
@@ -348,6 +353,7 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
     @Override
     public void onScreenOff() {
         main.post(() -> {
+            onMassageParkOrSleep();
             resetTripFlags();
             handoffInFlight = false;
             handoffFailCount = 0;
@@ -361,14 +367,20 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
     public void onReadingsChanged(Readings readings) {
         main.post(() -> {
             if (Parked.is()) {
+                onMassageParkOrSleep();
                 resetTripFlags();
                 main.removeCallbacks(massageCheckTask);
                 return;
             }
             if (!ScreenState.dark() && app != null) {
-                updateDriveStartAnchor(readings);
                 tryApplyPendingBrakeAssist(readings);
                 CarConfigStore store = CarConfigStore.of(app);
+                ensureVipSessionLoaded(store);
+                if (store.autoDriverMassageEnabled()
+                        || !store.massagePickupZones().isEmpty()
+                        || massageEngine.currentVipSession() != null) {
+                    evaluateMassageNow();
+                }
                 boolean needDriveMode = store.defaultDriveModeCode() != 0 && !appliedComfortThisTrip && !comfortInFlight;
                 boolean needSeat = (store.autoSeatVentEnabled() || store.autoSeatHeatEnabled()
                         || store.autoSteerHeatEnabled()) && !appliedSeatComfortThisTrip;
@@ -427,25 +439,76 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
         comfortInFlight = false;
         comfortFailCount = 0;
         appliedSeatComfortThisTrip = false;
-        appliedMassageThisTrip = false;
-        driveStartedElapsedMs = 0L;
         pendingBrakeAssistCode = null;
         pendingBrakeAssistLabel = "";
         brakeAssistInFlight = false;
         brakeAssistFailCount = 0;
     }
 
-    private void updateDriveStartAnchor(Readings readings) {
-        if (driveStartedElapsedMs > 0L || readings == null) {
+    private void ensureVipSessionLoaded(CarConfigStore store) {
+        if (!vipSessionLoaded && store != null) {
+            massageEngine.restorePersistedVipSession(
+                    store.activeVipMassageSession(System.currentTimeMillis()));
+            vipSessionLoaded = true;
+        }
+    }
+
+    private void onMassageParkOrSleep() {
+        if (app == null) {
+            massageEngine.onParkOrSleep(null, null, System.currentTimeMillis());
             return;
         }
-        String gear = readings.text(Signal.GEAR);
-        Float spd = readings.number(Signal.SPEED);
-        boolean movingOrInDrive = "D".equals(gear) || "R".equals(gear) || (spd != null && spd >= 3f);
-        if (movingOrInDrive) {
-            driveStartedElapsedMs = SystemClock.elapsedRealtime();
-            scheduleMassageCheckIfNeeded();
+        CarConfigStore store = CarConfigStore.of(app);
+        ensureVipSessionLoaded(store);
+        long nowWall = System.currentTimeMillis();
+        long nowElapsed = SystemClock.elapsedRealtime();
+        double[] coords = resolveCurrentOrCachedGps(store, Telemetry.get().readings(), nowElapsed, nowWall, true);
+        boolean cleared = massageEngine.onParkOrSleep(
+                coords != null ? coords[0] : null,
+                coords != null ? coords[1] : null,
+                nowWall);
+        if (cleared) {
+            store.clearVipMassageSession();
+            BlackBox.note("ReadyToDrive: VIP passenger massage disarmed (parked at origin / expired)");
         }
+    }
+
+    /**
+     * Resolves live Telemetry GPS (`<= 120 m` accuracy, `<= 120 s` age); when stationary or parked
+     * (e.g. covered/underground garage wake-up), falls back to cached last valid park GPS (`<= 12 h`).
+     */
+    private static double[] resolveCurrentOrCachedGps(
+            CarConfigStore store, Readings r, long nowElapsed, long nowWall, boolean forceAllowCached) {
+        com.kooo.evcam.telemetry.VehicleState vst = Telemetry.get().latest();
+        if (vst != null && vst.latitude != null && vst.longitude != null
+                && SolarTimes.isValidCoordinate(vst.latitude, vst.longitude)) {
+            long ageMs = vst.positionAt != null ? Math.max(0L, nowElapsed - vst.positionAt) : Long.MAX_VALUE;
+            float acc = vst.positionAccuracy != null ? vst.positionAccuracy : 50f;
+            if (ageMs <= 120_000L && acc <= 120f) {
+                return new double[]{vst.latitude, vst.longitude};
+            }
+        }
+        if (store == null) {
+            return null;
+        }
+        boolean stationary = forceAllowCached;
+        if (!stationary && r != null) {
+            Float spd = r.number(Signal.SPEED);
+            String gear = r.text(Signal.GEAR);
+            stationary = "P".equals(gear) || (spd != null && spd < 3f);
+        }
+        if (stationary) {
+            long cachedAt = store.lastValidGpsAtMs();
+            if (cachedAt > 0L && nowWall >= cachedAt
+                    && (nowWall - cachedAt) <= CarConfigStore.VipMassageSession.VIP_SESSION_TTL_MS) {
+                double lat = store.lastValidGpsLat();
+                double lon = store.lastValidGpsLon();
+                if (SolarTimes.isValidCoordinate(lat, lon)) {
+                    return new double[]{lat, lon};
+                }
+            }
+        }
+        return null;
     }
 
     private void scheduleCheck(long delayMs) {
@@ -462,65 +525,67 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
         main.postDelayed(checkTask, delayMs);
     }
 
-    private void scheduleMassageCheckIfNeeded() {
-        main.removeCallbacks(massageCheckTask);
-        if (app == null || appliedMassageThisTrip || UserExit.isExited(app)) {
-            return;
-        }
-        if (ScreenState.dark() || Parked.is()) {
-            return;
-        }
-        CarConfigStore store = CarConfigStore.of(app);
-        if (!store.autoDriverMassageEnabled()) {
-            return;
-        }
-        int delayMin = store.autoMassageDelayMin();
-        if (delayMin <= 0) {
-            main.postDelayed(massageCheckTask, 2_000L);
-            return;
-        }
-        if (driveStartedElapsedMs <= 0L) {
-            return;
-        }
-        long dueAt = driveStartedElapsedMs + delayMin * 60_000L;
-        long remaining = Math.max(1_000L, dueAt - SystemClock.elapsedRealtime());
-        main.postDelayed(massageCheckTask, remaining);
-    }
-
     private void evaluateMassageNow() {
+        main.removeCallbacks(massageCheckTask);
         if (app == null || UserExit.isExited(app)) {
             return;
         }
         boolean awake = !ScreenState.dark() && !Parked.is();
+        if (!awake) {
+            return;
+        }
         CarConfigStore store = CarConfigStore.of(app);
-        if (!evaluateMassageDue(
-                awake,
-                store.autoDriverMassageEnabled(),
-                appliedMassageThisTrip,
-                store.autoMassageDelayMin(),
-                driveStartedElapsedMs,
-                SystemClock.elapsedRealtime())) {
-            scheduleMassageCheckIfNeeded();
-            return;
-        }
-        appliedMassageThisTrip = true;
+        ensureVipSessionLoaded(store);
+        long nowWall = System.currentTimeMillis();
+        long nowElapsed = SystemClock.elapsedRealtime();
+        boolean valet = store.valetActive(nowWall / 1000L);
         Readings r = Telemetry.get().readings();
+        boolean driverOcc = r != null && Boolean.TRUE.equals(r.bool(Signal.SEAT_DRIVER));
         boolean passOcc = r != null && Boolean.TRUE.equals(r.bool(Signal.SEAT_PASSENGER));
-        int mask = store.autoMassageSeats();
-        boolean wantDriver = (mask & CarConfigStore.SEAT_DRIVER) != 0;
-        boolean wantPassenger = (mask & CarConfigStore.SEAT_PASSENGER) != 0 && passOcc;
-        int lvl = store.autoMassageLevel();
-        if (!wantDriver && !wantPassenger) {
-            BlackBox.note("ReadyToDrive: massage skipped (target seat empty)");
-            return;
-        }
-        BlackBox.note("ReadyToDrive: starting seat massage (driver=" + wantDriver
-                + " pass=" + wantPassenger + " L" + lvl + " delay=" + store.autoMassageDelayMin() + "m)");
-        CarMoves.runRemote(app, "rtd_seat_massage", CarMoves.seatsMassageOn(wantDriver, wantPassenger, lvl), (res, detail) -> {
-            if (res != CarMoves.Result.DONE) {
-                BlackBox.note("ReadyToDrive seat massage result=" + res + " (" + detail + ")");
+        double[] coords = resolveCurrentOrCachedGps(store, r, nowElapsed, nowWall, false);
+
+        SeatMassageEngine.Input in = new SeatMassageEngine.Input(
+                true,
+                valet,
+                driverOcc,
+                passOcc,
+                store.autoDriverMassageEnabled(),
+                store.autoMassageDelayMin(),
+                store.autoMassageSeats(),
+                store.autoMassageLevel(),
+                store.massagePickupZones(),
+                coords != null ? coords[0] : null,
+                coords != null ? coords[1] : null,
+                nowElapsed,
+                nowWall
+        );
+        SeatMassageEngine.Action act = massageEngine.step(in);
+        if (act.vipSessionChanged) {
+            if (act.vipSession != null) {
+                store.saveVipMassageSession(act.vipSession);
+                BlackBox.note("ReadyToDrive: VIP passenger massage updated (zone="
+                        + act.vipSession.zoneName + " leftOrigin=" + act.vipSession.hasLeftOrigin + ")");
+            } else {
+                store.clearVipMassageSession();
+                BlackBox.note("ReadyToDrive: VIP passenger massage disarmed");
             }
-        });
+        }
+        if (act.hasTrigger()) {
+            BlackBox.note("ReadyToDrive: starting seat massage (driver=" + act.triggerDriver
+                    + " pass=" + act.triggerPassenger + " L" + act.level + " reason=" + act.reason + ")");
+            CarMoves.runRemote(
+                    app,
+                    "rtd_seat_massage",
+                    CarMoves.seatsMassageOn(act.triggerDriver, act.triggerPassenger, act.level),
+                    (res, detail) -> {
+                        if (res != CarMoves.Result.DONE) {
+                            BlackBox.note("ReadyToDrive seat massage result=" + res + " (" + detail + ")");
+                        }
+                    });
+        }
+        if (act.nextCheckDelayMs > 0L) {
+            main.postDelayed(massageCheckTask, Math.max(500L, act.nextCheckDelayMs));
+        }
     }
 
     private void evaluateNow() {
@@ -535,7 +600,6 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
         CarConfigStore store = CarConfigStore.of(app);
         long nowSec = System.currentTimeMillis() / 1000L;
         Readings r = Telemetry.get().readings();
-        updateDriveStartAnchor(r);
         Integer curMode = r == null ? null : r.code(Signal.DRIVE_MODE);
         boolean valet = store.valetActive(nowSec);
         int preferredModeCode = store.defaultDriveModeCode();
@@ -669,9 +733,11 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
             }
         }
 
-        // Optional Seat Massage Timer
-        if (store.autoDriverMassageEnabled() && !appliedMassageThisTrip) {
-            scheduleMassageCheckIfNeeded();
+        // Per-Seat Occupancy + Pickup/VIP Passenger Welcome Massage
+        if (store.autoDriverMassageEnabled()
+                || !store.massagePickupZones().isEmpty()
+                || massageEngine.currentVipSession() != null) {
+            evaluateMassageNow();
         }
     }
 
