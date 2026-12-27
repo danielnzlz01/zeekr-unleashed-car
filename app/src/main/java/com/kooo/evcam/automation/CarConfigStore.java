@@ -48,6 +48,79 @@ public final class CarConfigStore {
         }
     }
 
+    /**
+     * Circular location zone synced from ZeekrUnleashed that triggers instant Passenger Welcome
+     * Massage when a passenger boards inside it.
+     *
+     * <ul>
+     *   <li>{@link #MODE_ONCE} ("once"): activates welcome massage once on pickup.</li>
+     *   <li>{@link #MODE_UNTIL_RETURN} ("until_return"): starts a persistent VIP session that
+     *       repeats welcome massage on every stop until dropped back off at this zone (12h TTL).</li>
+     * </ul>
+     */
+    public static final class MassagePickupZone {
+        public static final String MODE_ONCE = "once";
+        public static final String MODE_UNTIL_RETURN = "until_return";
+
+        public final String name;
+        public final double lat;
+        public final double lon;
+        public final int radiusM;
+        public final String mode;
+
+        public MassagePickupZone(String name, double lat, double lon, int radiusM, String mode) {
+            this.name = name == null ? "" : name.trim();
+            this.lat = lat;
+            this.lon = lon;
+            this.radiusM = clampInt(radiusM, 50, 2000);
+            this.mode = sanitizePickupMode(mode);
+        }
+
+        public boolean isVip() {
+            return MODE_UNTIL_RETURN.equals(mode);
+        }
+
+        public static String sanitizePickupMode(String raw) {
+            if (raw != null && MODE_UNTIL_RETURN.equalsIgnoreCase(raw.trim())) {
+                return MODE_UNTIL_RETURN;
+            }
+            return MODE_ONCE;
+        }
+    }
+
+    /** Persistent VIP Passenger Welcome session active across stops/sleep until returning to origin. */
+    public static final class VipMassageSession {
+        public static final long VIP_SESSION_TTL_MS = 12L * 3_600_000L;
+
+        public final String zoneName;
+        public final double lat;
+        public final double lon;
+        public final int radiusM;
+        public final long startedWallMs;
+        public final boolean hasLeftOrigin;
+
+        public VipMassageSession(String zoneName, double lat, double lon, int radiusM,
+                                 long startedWallMs, boolean hasLeftOrigin) {
+            this.zoneName = zoneName == null ? "" : zoneName.trim();
+            this.lat = lat;
+            this.lon = lon;
+            this.radiusM = clampInt(radiusM, 50, 2000);
+            this.startedWallMs = startedWallMs;
+            this.hasLeftOrigin = hasLeftOrigin;
+        }
+
+        public boolean isExpired(long nowWallMs) {
+            return startedWallMs <= 0L
+                    || nowWallMs < startedWallMs
+                    || (nowWallMs - startedWallMs) >= VIP_SESSION_TTL_MS;
+        }
+
+        public VipMassageSession withHasLeftOrigin(boolean left) {
+            if (this.hasLeftOrigin == left) return this;
+            return new VipMassageSession(zoneName, lat, lon, radiusM, startedWallMs, left);
+        }
+    }
+
     /** Per-tier Sentry deterrence profile (Tier 3 Alert or Tier 4 Alarm). */
     public static final class DeterProfile {
         public final boolean enabled;
@@ -160,6 +233,14 @@ public final class CarConfigStore {
     private static final String KEY_AUTO_MASSAGE_DELAY_MIN = "rtd_auto_massage_delay_min";
     private static final String KEY_AUTO_MASSAGE_SEATS = "rtd_auto_massage_seats";
     private static final String KEY_AUTO_MASSAGE_LEVEL = "rtd_auto_massage_level";
+    private static final String KEY_MASSAGE_PICKUP_ZONES_JSON = "rtd_massage_pickup_zones_json";
+    private static final String KEY_VIP_ZONE_NAME = "rtd_vip_zone_name";
+    private static final String KEY_VIP_ZONE_LAT = "rtd_vip_zone_lat";
+    private static final String KEY_VIP_ZONE_LON = "rtd_vip_zone_lon";
+    private static final String KEY_VIP_ZONE_RADIUS_M = "rtd_vip_zone_radius_m";
+    private static final String KEY_VIP_STARTED_WALL_MS = "rtd_vip_started_wall_ms";
+    private static final String KEY_VIP_HAS_LEFT_ORIGIN = "rtd_vip_has_left_origin";
+    private static final int MAX_MASSAGE_PICKUP_ZONES = 20;
 
     /** Bitmask flags for granular seat comfort targets. */
     public static final int SEAT_DRIVER = 1;
@@ -397,6 +478,167 @@ public final class CarConfigStore {
 
     public int autoMassageLevel() {
         return clampInt(prefs.getInt(KEY_AUTO_MASSAGE_LEVEL, DEFAULT_MASSAGE_LEVEL), 1, 3);
+    }
+
+    private static volatile String cachedPickupZonesRaw;
+    private static volatile List<MassagePickupZone> cachedPickupZonesParsed;
+
+    public List<MassagePickupZone> massagePickupZones() {
+        String raw = prefs.getString(KEY_MASSAGE_PICKUP_ZONES_JSON, "");
+        String key = raw == null ? "" : raw;
+        if (key.equals(cachedPickupZonesRaw) && cachedPickupZonesParsed != null) {
+            return cachedPickupZonesParsed;
+        }
+        List<MassagePickupZone> parsed = Collections.unmodifiableList(parseMassagePickupZonesJson(key));
+        cachedPickupZonesRaw = key;
+        cachedPickupZonesParsed = parsed;
+        return parsed;
+    }
+
+    /** Returns the nearest enclosing [MassagePickupZone] for (lat, lon), or null if outside all. */
+    public static MassagePickupZone matchMassagePickupZone(
+            double lat, double lon, List<MassagePickupZone> zones) {
+        if (!SolarTimes.isValidCoordinate(lat, lon) || zones == null || zones.isEmpty()) {
+            return null;
+        }
+        MassagePickupZone best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (MassagePickupZone z : zones) {
+            if (z == null || !SolarTimes.isValidCoordinate(z.lat, z.lon)) {
+                continue;
+            }
+            double d = distanceMeters(lat, lon, z.lat, z.lon);
+            if (d <= z.radiusM && d < bestDist) {
+                best = z;
+                bestDist = d;
+            }
+        }
+        return best;
+    }
+
+    /** Returns true if a persisted VIP session still corresponds to a configured VIP zone. */
+    public static boolean isVipSessionStillConfigured(
+            VipMassageSession session, List<MassagePickupZone> zones) {
+        if (session == null || zones == null || zones.isEmpty()) {
+            return false;
+        }
+        for (MassagePickupZone z : zones) {
+            if (z == null || !z.isVip() || !SolarTimes.isValidCoordinate(z.lat, z.lon)) {
+                continue;
+            }
+            if (distanceMeters(session.lat, session.lon, z.lat, z.lon) <= Math.max(50, z.radiusM)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public VipMassageSession activeVipMassageSession(long nowWallMs) {
+        long started = prefs.getLong(KEY_VIP_STARTED_WALL_MS, 0L);
+        if (started <= 0L) {
+            return null;
+        }
+        double lat = Double.longBitsToDouble(
+                prefs.getLong(KEY_VIP_ZONE_LAT, Double.doubleToRawLongBits(Double.NaN)));
+        double lon = Double.longBitsToDouble(
+                prefs.getLong(KEY_VIP_ZONE_LON, Double.doubleToRawLongBits(Double.NaN)));
+        if (!SolarTimes.isValidCoordinate(lat, lon)) {
+            clearVipMassageSession();
+            return null;
+        }
+        String name = prefs.getString(KEY_VIP_ZONE_NAME, "");
+        int radiusM = prefs.getInt(KEY_VIP_ZONE_RADIUS_M, 200);
+        boolean left = prefs.getBoolean(KEY_VIP_HAS_LEFT_ORIGIN, false);
+        VipMassageSession s = new VipMassageSession(name, lat, lon, radiusM, started, left);
+        if (s.isExpired(nowWallMs) || !isVipSessionStillConfigured(s, massagePickupZones())) {
+            clearVipMassageSession();
+            return null;
+        }
+        return s;
+    }
+
+    public void saveVipMassageSession(VipMassageSession session) {
+        if (session == null || !SolarTimes.isValidCoordinate(session.lat, session.lon) || session.startedWallMs <= 0L) {
+            clearVipMassageSession();
+            return;
+        }
+        prefs.edit()
+                .putString(KEY_VIP_ZONE_NAME, session.zoneName)
+                .putLong(KEY_VIP_ZONE_LAT, Double.doubleToRawLongBits(session.lat))
+                .putLong(KEY_VIP_ZONE_LON, Double.doubleToRawLongBits(session.lon))
+                .putInt(KEY_VIP_ZONE_RADIUS_M, session.radiusM)
+                .putLong(KEY_VIP_STARTED_WALL_MS, session.startedWallMs)
+                .putBoolean(KEY_VIP_HAS_LEFT_ORIGIN, session.hasLeftOrigin)
+                .apply();
+    }
+
+    public void clearVipMassageSession() {
+        if (!prefs.contains(KEY_VIP_STARTED_WALL_MS)) {
+            return;
+        }
+        prefs.edit()
+                .remove(KEY_VIP_ZONE_NAME)
+                .remove(KEY_VIP_ZONE_LAT)
+                .remove(KEY_VIP_ZONE_LON)
+                .remove(KEY_VIP_ZONE_RADIUS_M)
+                .remove(KEY_VIP_STARTED_WALL_MS)
+                .remove(KEY_VIP_HAS_LEFT_ORIGIN)
+                .apply();
+    }
+
+    public static List<MassagePickupZone> parseMassagePickupZonesJson(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(raw);
+            if (parsed == null || !parsed.isJsonArray()) {
+                return Collections.emptyList();
+            }
+            return parseMassagePickupZonesArray(parsed.getAsJsonArray());
+        } catch (RuntimeException e) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static List<MassagePickupZone> parseMassagePickupZonesArray(JsonArray arr) {
+        if (arr == null || arr.size() == 0) {
+            return Collections.emptyList();
+        }
+        List<MassagePickupZone> out = new ArrayList<>();
+        for (int i = 0; i < arr.size() && out.size() < MAX_MASSAGE_PICKUP_ZONES; i++) {
+            JsonElement el = arr.get(i);
+            if (el == null || !el.isJsonObject()) continue;
+            JsonObject o = el.getAsJsonObject();
+            Double lat = optDoubleObj(o, "lat");
+            Double lon = optDoubleObj(o, "lon");
+            if (lat == null || lon == null || !SolarTimes.isValidCoordinate(lat, lon)) continue;
+            Integer rad = optIntObj(o, "radiusM");
+            int radiusM = rad != null ? rad : 200;
+            String name = optStr(o, "name");
+            String mode = optStr(o, "mode");
+            out.add(new MassagePickupZone(name, lat, lon, radiusM, mode));
+        }
+        return out;
+    }
+
+    public static String serializeMassagePickupZonesJson(List<MassagePickupZone> zones) {
+        if (zones == null || zones.isEmpty()) {
+            return "[]";
+        }
+        JsonArray arr = new JsonArray();
+        for (int i = 0; i < zones.size() && i < MAX_MASSAGE_PICKUP_ZONES; i++) {
+            MassagePickupZone z = zones.get(i);
+            if (z == null || !SolarTimes.isValidCoordinate(z.lat, z.lon)) continue;
+            JsonObject o = new JsonObject();
+            o.addProperty("name", z.name);
+            o.addProperty("lat", z.lat);
+            o.addProperty("lon", z.lon);
+            o.addProperty("radiusM", z.radiusM);
+            o.addProperty("mode", z.mode);
+            arr.add(o);
+        }
+        return arr.toString();
     }
 
     public static int sanitizeSeatMask(int raw, int allowedBits, int fallback) {
@@ -880,6 +1122,31 @@ public final class CarConfigStore {
             }
             Integer massageLevel = optIntObj(rtd, "autoMassageLevel");
             if (massageLevel != null) ed.putInt(KEY_AUTO_MASSAGE_LEVEL, clampInt(massageLevel, 1, 3));
+            JsonElement pickupZonesEl = rtd.get("massagePickupZones");
+            if (pickupZonesEl != null && pickupZonesEl.isJsonArray()) {
+                List<MassagePickupZone> parsedPickup = parseMassagePickupZonesArray(pickupZonesEl.getAsJsonArray());
+                ed.putString(KEY_MASSAGE_PICKUP_ZONES_JSON, serializeMassagePickupZonesJson(parsedPickup));
+                // If an active VIP session's zone was removed or downgraded to Pickup-once, clear it immediately.
+                long vipStarted = prefs.getLong(KEY_VIP_STARTED_WALL_MS, 0L);
+                if (vipStarted > 0L) {
+                    double vLat = Double.longBitsToDouble(
+                            prefs.getLong(KEY_VIP_ZONE_LAT, Double.doubleToRawLongBits(Double.NaN)));
+                    double vLon = Double.longBitsToDouble(
+                            prefs.getLong(KEY_VIP_ZONE_LON, Double.doubleToRawLongBits(Double.NaN)));
+                    int vRad = prefs.getInt(KEY_VIP_ZONE_RADIUS_M, 200);
+                    VipMassageSession curVip = new VipMassageSession(
+                            prefs.getString(KEY_VIP_ZONE_NAME, ""), vLat, vLon, vRad, vipStarted,
+                            prefs.getBoolean(KEY_VIP_HAS_LEFT_ORIGIN, false));
+                    if (!isVipSessionStillConfigured(curVip, parsedPickup)) {
+                        ed.remove(KEY_VIP_ZONE_NAME)
+                                .remove(KEY_VIP_ZONE_LAT)
+                                .remove(KEY_VIP_ZONE_LON)
+                                .remove(KEY_VIP_ZONE_RADIUS_M)
+                                .remove(KEY_VIP_STARTED_WALL_MS)
+                                .remove(KEY_VIP_HAS_LEFT_ORIGIN);
+                    }
+                }
+            }
             String dpJson = optStr(rtd, "driveProfilesJson");
             if (!dpJson.isEmpty()) {
                 ed.putString(KEY_DRIVE_PROFILES_JSON, dpJson);
