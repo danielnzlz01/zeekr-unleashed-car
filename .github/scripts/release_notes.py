@@ -17,8 +17,8 @@ import os
 import re
 import sys
 
-APP_NAME = "Zeekr Shortcut (Modified Fork)"
-REPO = "https://github.com/danielnzlz01/zeekr-shortcut-car"
+APP_NAME = "ZeekrUnleashed Car"
+REPO = "https://github.com/danielnzlz01/zeekr-unleashed-car"
 
 
 def changelog_section(version):

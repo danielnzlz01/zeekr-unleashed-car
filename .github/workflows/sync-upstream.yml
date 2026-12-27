@@ -136,7 +136,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          PRE_MERGE_SHA=$(git rev-parse HEAD)
           git merge --no-edit -X ours "refs/tags/upstream/${UPSTREAM_TAG}"
+          # Always preserve our custom fork README.md verbatim even if upstream adds non-overlapping lines.
+          git checkout "${PRE_MERGE_SHA}" -- README.md
 
           UPSTREAM_GRADLE=$(git show "refs/tags/upstream/${UPSTREAM_TAG}:app/build.gradle.kts")
           UPSTREAM_VC=$(echo "$UPSTREAM_GRADLE" | grep -E 'versionCode[[:space:]]*=' | head -1 | grep -oE '[0-9]+')
@@ -151,6 +154,7 @@ jobs:
 
           p = "app/build.gradle.kts"
           s = open(p, encoding="utf-8").read()
+          s = re.sub(r'(applicationId\s*=\s*)"[^"]+"', r'\g<1>"com.zeekrunleashed.car"', s, count=1)
           s = re.sub(r'(versionCode\s*=\s*)\d+', rf'\g<1>{vc}', s, count=1)
           s = re.sub(r'(versionName\s*=\s*)"[^"]+"', rf'\g<1>"{ver}"', s, count=1)
           open(p, "w", encoding="utf-8").write(s)
@@ -158,6 +162,7 @@ jobs:
           gh_rel = "app/src/main/java/com/kooo/evcam/update/GithubReleases.java"
           g = open(gh_rel, encoding="utf-8").read()
           g = re.sub(r'OWNER\s*=\s*"[^"]+"', 'OWNER = "danielnzlz01"', g, count=1)
+          g = re.sub(r'REPO\s*=\s*"[^"]+"', 'REPO = "zeekr-unleashed-car"', g, count=1)
           open(gh_rel, "w", encoding="utf-8").write(g)
 
           b_yml = ".github/workflows/build.yml"
@@ -218,7 +223,7 @@ jobs:
           set -euo pipefail
           SRC=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
           SHORT_SHA=$(git rev-parse --short HEAD)
-          OUT="ZeekrShortcut-${VERSION}-${SHORT_SHA}.apk"
+          OUT="ZeekrUnleashedCar-${VERSION}-${SHORT_SHA}.apk"
           cp "$SRC" "$OUT"
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
 

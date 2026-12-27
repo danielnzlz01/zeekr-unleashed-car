@@ -31,7 +31,7 @@ import com.kooo.evcam.recovery.Recovery;
  */
 public final class CarWakeAlarmReceiver extends BroadcastReceiver {
 
-    public static final String ACTION_WAKE_TICK = "io.github.dts88.zeekrshortcut.ACTION_WAKE_TICK";
+    public static final String ACTION_WAKE_TICK = "com.zeekrunleashed.car.ACTION_WAKE_TICK";
     public static final String ACTION_QUICKBOOT_POWERON = "android.intent.action.QUICKBOOT_POWERON";
     public static final String ACTION_HTC_QUICKBOOT = "com.htc.intent.action.QUICKBOOT_POWERON";
 

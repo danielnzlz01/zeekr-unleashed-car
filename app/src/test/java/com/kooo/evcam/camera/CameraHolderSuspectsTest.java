@@ -29,7 +29,7 @@ import java.util.Map;
 public class CameraHolderSuspectsTest {
 
     private static final long AT = 1_760_000_000_000L;
-    private static final String OWN = "io.github.dts88.zeekrshortcut";
+    private static final String OWN = "com.zeekrunleashed.car";
     private static final int FGS_START = UsageEvents.Event.FOREGROUND_SERVICE_START;
     private static final int FGS_STOP = UsageEvents.Event.FOREGROUND_SERVICE_STOP;
     private static final int RESUMED = UsageEvents.Event.ACTIVITY_RESUMED;

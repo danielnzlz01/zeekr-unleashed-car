@@ -1,6 +1,6 @@
 # Zeekr Shortcut (Modified Fork) — Feature & Bridge Guide
 
-This document tracks every feature added on top of upstream [`dts88/zeekr-shortcut-car`](https://github.com/dts88/zeekr-shortcut-car) in `danielnzlz01/zeekr-shortcut-car`, how it pairs with [`danielnzlz01/openzeekr`](https://github.com/danielnzlz01/openzeekr) over `ntfy`, and where each setting lives on the head unit.
+This document tracks every feature added on top of upstream [`dts88/zeekr-shortcut-car`](https://github.com/dts88/zeekr-shortcut-car) in `danielnzlz01/zeekr-unleashed-car`, how it pairs with [`danielnzlz01/zeekr-unleashed`](https://github.com/danielnzlz01/zeekr-unleashed) over `ntfy`, and where each setting lives on the head unit.
 
 ---
 
@@ -68,7 +68,7 @@ Open **Settings → Automation → OpenZeekr Synced Settings (Read-Only)** to in
 
 ## 5. Fork Releases, In-Car OTA & Upstream Sync CI
 
-- **In-car OTA (`GithubReleases`):** Points directly to `danielnzlz01/zeekr-shortcut-car` releases (Alpha builds enabled by default).
+- **In-car OTA (`GithubReleases`):** Points directly to `danielnzlz01/zeekr-unleashed-car` releases (Alpha builds enabled by default).
 - **4-Part Fork Versioning (`vX.Y.Z.N-alpha`):** Fork releases increment the 4th segment (`v4.25.5.1-alpha`, `v4.25.5.2-alpha`, …) so they never collide with `dts88`'s 3-part tags (`v4.25.2-alpha`, `v4.26.0-alpha`).
 - **Automated Upstream Sync (`.github/workflows/sync-upstream.yml`):**
   - Runs daily (`17 8 * * *` UTC) and via `workflow_dispatch`.

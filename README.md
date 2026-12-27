@@ -1,120 +1,64 @@
-# Zeekr Shortcut (Car Version)
+# ZeekrUnleashed Car
 
-An app for the ZEEKR 7X head unit that puts the car's own surround cameras to work: it records them as a
-dash cam and shows them where they help while driving.
+[![Latest release](https://img.shields.io/github/v/release/danielnzlz01/zeekr-unleashed-car?label=version&sort=semver)](https://github.com/danielnzlz01/zeekr-unleashed-car/releases/latest) · [⬇ Download Latest APK](https://github.com/danielnzlz01/zeekr-unleashed-car/releases/latest) · [🧪 Rolling Dev Builds](https://github.com/danielnzlz01/zeekr-unleashed-car/releases/tag/dev-latest) · [Companion Phone App (`ZeekrUnleashed`)](https://github.com/danielnzlz01/zeekr-unleashed) · [Feature Guide](docs/FORK_FEATURES.md) · [Credits & License (`NOTICE.md`)](NOTICE.md)
 
-**[Download](../../releases/latest)** · [Features (wiki)](../../wiki) · [Discussions](../../discussions) ·
-[中文说明](README.zh-CN.md) · [Credits](NOTICE.md)
+**ZeekrUnleashed Car** is an enhanced head-unit companion, 4-camera dashcam, AR-HUD, and vehicle automation suite for the **ZEEKR 7X**. Built on [**Zeekr Shortcut**](https://github.com/dts88/zeekr-shortcut-car) by **dts88** (GPL-3.0) and engineered to pair over **Bluetooth RFCOMM**, **Wi-Fi**, and **`ntfy`** with [**ZeekrUnleashed**](https://github.com/danielnzlz01/zeekr-unleashed) on your Android phone.
 
-> [!IMPORTANT]
-> **App Lab 1.0.0.26 blocks sideloading.** Reportedly, the latest App Lab, 1.0.0.26, blocks installing any
-> third-party app, so the current sideload method no longer works. If your App Lab is still on an earlier
-> version, open the head unit's app store and turn off automatic app updates. We're still looking for a
-> sideload method that is simple and low-key. Thank you.
+> **Disclaimer:** Independent, unofficial third-party software. Not affiliated with, endorsed by, or supported by ZEEKR, Geely, or ECARX. Always prioritize actual road conditions while driving. Use at your own risk.
 
 ---
 
-## What it is
+## What ZeekrUnleashed Car Adds on Top of Upstream Zeekr Shortcut
 
-Through App Lab, a third-party app gets the 7X's four surround cameras as one pre-stitched stream, which on
-its own previews as a distorted strip. Zeekr Shortcut splits it back into four views and builds on that:
+### 🔗 Self-Healing Phone ↔ Car Bridge (BT RFCOMM + `ntfy`)
+- **Direct Bluetooth RFCOMM bridge** for instant, zero-cellular-data telemetry, command execution, live dashcam USB clip streaming/trimming, 4-camera **Park Memo** snapshots, and compressed diagnostics (`diag_json`).
+- **Automatic `ntfy` fallback** when away from the car for Sentry snapshots, Park Snapshots (`park_snap`), Valet Guard alerts, and remote commands.
+- **Zero-drain wake reliability** surviving overnight head-unit sleep cleanly.
 
-- **Dash cam** — records the surround view, and the cabin cameras if you turn them on, to a USB drive.
-- **Super mirror** — a floating electronic rear-view mirror showing any one camera.
-- **Blind spot view** — the side camera on the center screen or the HUD while the turn signal is on.
-- **Playback** — every camera together, in sync; send a photo or clip to your phone.
+### 🕶️ Windshield AR-HUD & Radxa BT HUD (`tools/radxa-bt-hud`)
+- Native **Mirror HUD** and **BT HUD (Radxa)** modes with independent geometry, pan, scale, crop, and day/night brightness presets synced directly from `ZeekrUnleashed` on your phone.
+- Includes the cross-compiled ARM64 **`radxa-bt-hud-arm64`** companion binary automatically published alongside every release for offline 2-button OTA updates from the phone.
 
-Every feature, setting and tip is described in the **[wiki](../../wiki)**.
+### 🎙️ Car-Mic Jarvis Voice Capture
+- Floating cabin mic overlay with tuned **VAD + AGC** captures your voice directly inside the 7X and hands off to **Jarvis** (Gemini) on `ZeekrUnleashed`, displaying live captions on the head unit and executing multi-step car commands locally.
 
----
+### 🎛️ Extended 7X Vehicle Controls & Synced Automations
+- **Synced Drive Profiles** (steering, suspension, regen, brake assistance with deferred apply), **Auto-Sunshade**, **Ready-to-Drive** routines, exact factory window venting, charge-port polling, and **Valet Guard** monitoring.
+- **Custom Sentry Deterrence Audio (`DeterAudioStore`):** Plays preloaded offline WAV clips over the car's exterior speaker (`Tier 3 Alert` / `Tier 4 Alarm`).
+- **Local Trip & Charge Recorder** synced automatically to your phone's Trackers tab.
 
-## Download
-
-Get the APK from **[Releases](../../releases/latest)**. Once installed, the app can check for newer
-versions itself: Settings → Updates & about → Check for updates.
-
-- The first install goes through App Lab (sideloading): see [First install](../../wiki/First-install) in the wiki,
-  or brotatochip's [video guide](https://youtu.be/m2o2HcqdsOY).
-- When the installer finishes, tap **Back** at the top left, not **Open**. Otherwise the head unit's
-  installer gets stuck and later installs or updates fail.
-
-Building from source: see the [wiki](../../wiki/Build-from-source).
-
-Questions and ideas: [Discussions](../../discussions). Problems: [open an issue](../../issues). Please don't post
-the diagnostics report in public; send it to dts88 by private message in the owners' group chat.
+### 💾 Complete USB Settings Backup & Restore
+- **Settings → System → Settings Backup** exports a single self-contained `zeekr_settings_<timestamp>.json` onto your USB drive (`EVCam_Log/`) covering **all** upstream camera/profile settings *plus* fork stores (AR-HUD presets, Auto-Sunshade BT MAC, synced car config, Jarvis floating mic, local trip/charge ring buffer, speed-limit/share prefs) and custom deterrence WAV clips.
 
 ---
 
-## Recommended
-
-**[Zeekr 7X Shortcut Dashcam App Installation & Usage Guide](https://youtu.be/m2o2HcqdsOY)** is brotatochip's complete, detailed getting-started video, from how to sideload to how to use the app. Highly recommended if you're new to sideloading or to Zeekr Shortcut.
-
-**[Zeekr Companion](https://github.com/wysie/zeekr-shortcut-car)** is wysie's version of Zeekr Shortcut, optimised for the ZEEKR 009 head unit. Wysie has also shared a great deal of basic information about Zeekr cars, and it's a pleasure to explore what the Zeekr head unit can do together.
-
-**[CAMCORDER](https://github.com/FerixzTanz/CAMCORDER)** is FerixzTanz's version of Zeekr Shortcut, with a series of features ahead of Zeekr Shortcut. This project's blind spot view started from FerixzTanz's code and on-car research, and showing it on the HUD comes from CAMCORDER: the approach, the HUD settings and his careful on-car calibration. Thanks to FerixzTanz for the support and contributions to this project.
-
-**[CarPiano](https://github.com/jlunnn/CarPiano)** plays sound through the car's exterior speaker at any speed — no longer limited to Park like the factory feature. It's still early in development, but very promising.
-
-Check your local rules before using the exterior speaker on public roads.
+## Core Upstream Features (Inherited & Continuously Synced)
+- **4-Camera Surround Dashcam** (splits the 7X's stitched AVM stream into 4 independent views with loop recording, USB storage, and event markers).
+- **Blind-Spot Camera & Turn-Signal HUD Views**, **Smart Buttons / Super Mirror**, **Engine Sound Synthesizer**, **Speed Limit Display**, and **In-App OTA Updater**.
 
 ---
 
-> [!WARNING]
-> Experimental, unofficial software. Not affiliated with, approved by, or endorsed by ZEEKR,
-> and not certified for any vehicle safety function. It does **not** replace the factory dash cam,
-> reversing camera, or blind-spot monitor. Do not operate it while driving.
-> Full safety notice: [安全须知](README.zh-CN.md#安全须知).
+## Installation
+
+1. Download **`ZeekrUnleashedCar-*.apk`** from [Releases](https://github.com/danielnzlz01/zeekr-unleashed-car/releases/latest) (or `ZeekrUnleashedCar-dev.apk` from [dev-latest](https://github.com/danielnzlz01/zeekr-unleashed-car/releases/tag/dev-latest)) directly on the 7X head unit (e.g., via Brave) or via USB.
+   - Package ID: `com.zeekrunleashed.car` (installs cleanly side-by-side with upstream `io.github.dts88.zeekrshortcut` — force-stop/uninstall the old package once migrated so both don't contend for the surround cameras).
+2. Grant camera/overlay/USB permissions and restore your USB settings backup if migrating.
+3. Pair with [**ZeekrUnleashed**](https://github.com/danielnzlz01/zeekr-unleashed) on your phone via **Settings → Sentry Alerts → QR Code** (takes 5 seconds).
 
 ---
 
-## Credits and license
+## Building from Source
 
-**GPL-3.0**, inherited from [EVCam](https://github.com/suyunkai/EVCam) by suyunkai — the code base
-this app is forked from. The first commit in this repository is EVCam's complete working tree, so
-every change since then is visible as a diff.
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleRelease
+```
 
-Splitting App Lab's composite stream into a grid and rendering it is implemented here from scratch.
+---
 
-The simulated engine sound (its synthesis model, the voices and their tuning) is dts88's original work. CarPiano and
-EngineV1 only supplied facts (see [NOTICE.md](NOTICE.md)).
+## Credits & License (GNU GPL v3.0)
 
-### Contributors
-
-- **[wysie](https://github.com/wysie)** — a great deal of design and code.
-- **[FerixzTanz](https://github.com/FerixzTanz)** — the original code and on-car research for Blind spot view, and
-  showing it on the HUD (from his CAMCORDER). Its default angles and window size, and the HUD picture defaults, are the
-  ones he tuned on his own 7X. Many thanks for his careful parameter tuning.
-- **[jlunnn](https://github.com/jlunnn)** — the Rear fog lamp flash action for smart buttons (from his 7X-U) and a
-  fix that lets the unit tests pass on Windows. Also the author of CarPiano.
-- **[calvinbui](https://github.com/calvinbui)** — on-car findings from his Australian 7X: climate, driving and safety
-  settings.
-- **[lelelolo](https://github.com/lelelolo)** — two Blind spot view improvements: no black window while the car is
-  using the camera, and an edge in the mirror light's colour while that light is on. Many thanks.
-- **[Fabbbrrr](https://github.com/Fabbbrrr)** — the innovative idea of decentralised ntfy and Telegram alerts that go
-  straight to the owner's phone and never through a developer's server, and the design and logic of the ntfy alerts
-  ([#211](https://github.com/dts88/zeekr-shortcut-car/pull/211)). Many thanks.
-- **[brotatochip](https://www.youtube.com/@equinoxau)** — the video
-  [Zeekr 7X Shortcut Dashcam App Installation & Usage Guide](https://youtu.be/m2o2HcqdsOY): a detailed walkthrough of
-  sideloading as it works today, and an introduction to Zeekr Shortcut. Many thanks.
-- **SW** — active testing and feedback. Many thanks.
-
-Origins, third-party licences and boundaries: [NOTICE.md](NOTICE.md).
-
-### Using this project's code
-
-Zeekr Shortcut is GPL-3.0, with two additional terms under GPL-3.0 section 7 ([NOTICE.md](NOTICE.md),
-section 8). If your project uses its code, modified or not, you must:
-
-1. **Credit it in your app's About or credits screen**, visible to users:
-   `Based on Zeekr Shortcut by dts88 (https://github.com/dts88/zeekr-shortcut-car)`,
-   or `Zeekr Shortcut © 2026 dts88` for an unmodified copy.
-2. **Keep the notices**: the copyright headers in the source files and the GPL-3.0 licence. Release your
-   source under GPL-3.0 when you distribute it.
-3. **Mark it as modified**: a modified version must not be presented as the original or as coming from
-   dts88. Give it its own name, or label it as modified.
-
-Please also put the same credit near the top of your README, and name the version or commit you started
-from. Code from EVCam or a contributor keeps its own credits too (see [NOTICE.md](NOTICE.md)).
-
-Findings first published here can't be licensed. Crediting them the same way is a request — the same
-courtesy this project gives the sources it learned from.
+- **Based on [Zeekr Shortcut](https://github.com/dts88/zeekr-shortcut-car) by dts88** (`GPL-3.0-only` + Section 7 attribution terms — see [`NOTICE.md`](NOTICE.md)).
+- **`ntfy` alerts designed by Fab (Fabbbrrr)** — <https://github.com/Fabbbrrr>.
+- Camera, recording, and floating-window foundations originally derived from **EVCam** by **suyunkai**.
+- Full contributor credits, third-party licenses, and GPL-3.0 Section 7 notices are preserved in [`NOTICE.md`](NOTICE.md) and the in-app **About** screen.
+- **License:** GNU General Public License v3.0 — see [`LICENSE`](LICENSE).

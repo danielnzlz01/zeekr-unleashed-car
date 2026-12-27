@@ -77,8 +77,8 @@ jobs:
         run: |
           set -euo pipefail
           SRC=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
-          cp "$SRC" ZeekrShortcut-dev.apk
-          ls -lh ZeekrShortcut-dev.apk
+          cp "$SRC" ZeekrUnleashedCar-dev.apk
+          ls -lh ZeekrUnleashedCar-dev.apk
 
       - name: Set up Rust toolchain for ARM64 static radxa-bt-hud
         uses: dtolnay/rust-toolchain@stable
@@ -113,7 +113,7 @@ jobs:
           name: "Dev Build (${{ steps.meta.outputs.dev_ver }})"
           body_path: DEV_NOTES.md
           files: |
-            ZeekrShortcut-dev.apk
+            ZeekrUnleashedCar-dev.apk
             radxa-bt-hud-arm64
             radxa-bt-hud-arm64.sha256
           prerelease: true
