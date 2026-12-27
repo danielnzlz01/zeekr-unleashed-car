@@ -10,9 +10,10 @@
 
 ## What ZeekrUnleashed Car Adds on Top of Upstream Zeekr Shortcut
 
-### 🔗 Self-Healing Phone ↔ Car Bridge (BT RFCOMM + `ntfy`)
+### 🔗 Self-Healing Phone ↔ Car Bridge (BT RFCOMM + Encrypted `ntfy`)
 - **Direct Bluetooth RFCOMM bridge** for instant, zero-cellular-data telemetry, command execution, live dashcam USB clip streaming/trimming, 4-camera **Park Memo** snapshots, and compressed diagnostics (`diag_json`).
-- **Automatic `ntfy` fallback** when away from the car for Sentry snapshots, Park Snapshots (`park_snap`), Valet Guard alerts, and remote commands.
+- **Automatic `ntfy` fallback + ZUE2 E2E Encryption:** When away from the car, all remote commands, telemetry replies, Sentry/USB photos, automated **Parked/Charging Snapshots (`park_snap`)**, Valet Guard alerts, and WAV clips are authenticated & encrypted with **AES-256-GCM (`ZUE2`)** (auto-strict once paired via BT or QR `?k=`).
+- **Layer 2 Safety Interlocks:** Enforces parked-only remote entry (doors/windows/trunk), a 30s entry freshness window, and high-priority tamper alerts after 3+ rejected attempts.
 - **Zero-drain wake reliability** surviving overnight head-unit sleep cleanly.
 
 ### 🕶️ Windshield AR-HUD & Radxa BT HUD (`tools/radxa-bt-hud`)
@@ -22,13 +23,16 @@
 ### 🎙️ Car-Mic Jarvis Voice Capture
 - Floating cabin mic overlay with tuned **VAD + AGC** captures your voice directly inside the 7X and hands off to **Jarvis** (Gemini) on `ZeekrUnleashed`, displaying live captions on the head unit and executing multi-step car commands locally.
 
-### 🎛️ Extended 7X Vehicle Controls & Synced Automations
-- **Synced Drive Profiles** (steering, suspension, regen, brake assistance with deferred apply), **Auto-Sunshade**, **Ready-to-Drive** routines, exact factory window venting, charge-port polling, and **Valet Guard** monitoring.
-- **Custom Sentry Deterrence Audio (`DeterAudioStore`):** Plays preloaded offline WAV clips over the car's exterior speaker (`Tier 3 Alert` / `Tier 4 Alarm`).
+### 🎛️ Extended 7X Vehicle Controls, Cabin Comfort & Synced Automations
+- **Synced Drive Profiles** (steering, suspension, regen, brake assistance with deferred apply), exact factory window venting, charge-port polling, and **Valet Guard** monitoring.
+- **Smart Climate Handoff & Cabin Comfort:** **Ready-to-Drive** parked Fan Level 9 pre-cool boost with seamless drive handoff, **Air Recirculation Keeper** (maintains recirc when A/C toggles off), plus automatic seat ventilation/heating, steering-wheel heat, and seat massage routines.
+- **Solar Auto-Sunshade & Offline Underground Auto-Sentry:** Uses phone-synced solar elevation/GPS rules and **Trusted Areas** (including covered-zone skip) so Auto-Sentry and sunshade protections keep working even with zero cellular signal underground.
+- **Dual-Stage Sentry Deterrence (`DeterAudioStore`):** Independent **Tier 3 Alert** and **Tier 4 Alarm** sound/voice/lights profiles playing preloaded offline WAV clips over the car's exterior speaker.
+- **Read-Only Synced Settings Dashboard:** Visual confirmation of all 8 phone-synced automation categories under **Settings → Places & Automation**.
 - **Local Trip & Charge Recorder** synced automatically to your phone's Trackers tab.
 
 ### 💾 Complete USB Settings Backup & Restore
-- **Settings → System → Settings Backup** exports a single self-contained `zeekr_settings_<timestamp>.json` onto your USB drive (`EVCam_Log/`) covering **all** upstream camera/profile settings *plus* fork stores (AR-HUD presets, Auto-Sunshade BT MAC, synced car config, Jarvis floating mic, local trip/charge ring buffer, speed-limit/share prefs) and custom deterrence WAV clips.
+- **Settings → System → Settings Backup** exports a single self-contained `zeekr_settings_<timestamp>.json` onto your USB drive (`EVCam_Log/`) covering **all** upstream camera/profile settings *plus* fork stores (AR-HUD presets, solar Auto-Sunshade & Trusted Areas state, synced car config, Jarvis floating mic, local trip/charge ring buffer, speed-limit/share prefs) and custom deterrence WAV clips.
 
 ---
 
