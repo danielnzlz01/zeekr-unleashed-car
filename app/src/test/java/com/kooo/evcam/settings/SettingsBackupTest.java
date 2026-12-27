@@ -72,5 +72,14 @@ public class SettingsBackupTest {
     public void storeNamesMatchTheFilesTheAppUses() {
         assertEquals("app_config", AppConfig.PREF_NAME);
         assertEquals("profiles", ProfileStore.FILE);
+        assertTrue(SettingsBackup.STORES.contains(SettingsBackup.STORE_HUD_NAV));
+        assertTrue(SettingsBackup.STORES.contains(SettingsBackup.STORE_AUTO_SUNSHADE));
+        assertTrue(SettingsBackup.STORES.contains(SettingsBackup.STORE_CAR_BRIDGE_CFG));
+        assertTrue(SettingsBackup.STORES.contains(SettingsBackup.STORE_JARVIS_MIC));
+        assertTrue(SettingsBackup.STORES.contains(SettingsBackup.STORE_TRIP_CHARGE_LOGS));
+        assertTrue(SettingsBackup.STORES.contains(SettingsBackup.STORE_SPEED_LIMIT_NET));
+        assertTrue(SettingsBackup.STORES.contains(SettingsBackup.STORE_SITE_SHARE));
+        assertFalse("AlertStore must never enter SettingsBackup/DiagnosticsJson",
+                SettingsBackup.STORES.contains(com.kooo.evcam.alarm.AlertStore.FILE));
     }
 }
