@@ -2709,6 +2709,12 @@ public final class CarMoves {
                 return campMode(true);
             case "camp_off":
                 return campMode(false);
+            case "park_comfort_toggle":
+                return parkComfortToggle();
+            case "park_comfort_on":
+                return parkComfort(true);
+            case "park_comfort_off":
+                return parkComfort(false);
             case "theater_toggle":
                 return toggle("ISceneMode", "SCENE_FUNC_THEATER_MODE", CarNames.ALL);
             case "mirror_fold":

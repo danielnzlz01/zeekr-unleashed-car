@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: sync-upstream-release
@@ -125,10 +126,13 @@ jobs:
                   f.write("has_update=false\n")
           PY
 
-      - name: Merge upstream tag & preserve fork settings
+      - name: Merge upstream tag strictly (or open conflict issue safely)
+        id: local_merge
         if: steps.check.outputs.has_update == 'true'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           UPSTREAM_TAG: ${{ steps.check.outputs.upstream_tag }}
+          FORK_TAG: ${{ steps.check.outputs.fork_tag }}
           TARGET_VER: ${{ steps.check.outputs.version }}
           PREV_VC: ${{ steps.check.outputs.prev_vc }}
         run: |
@@ -136,8 +140,66 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          MERGE_OK=false
+          CONFLICTS=""
           PRE_MERGE_SHA=$(git rev-parse HEAD)
-          git merge --no-edit -X ours "refs/tags/upstream/${UPSTREAM_TAG}"
+
+          # Never use `-X ours` globally: silent hunk drops can produce half-merged code.
+          if git merge --no-edit -X patience "refs/tags/upstream/${UPSTREAM_TAG}"; then
+            MERGE_OK=true
+          else
+            # Auto-resolve ONLY strictly safe fork metadata files; NEVER guess on Java/XML/test code!
+            CODE_CONFLICTS=""
+            while IFS= read -r f; do
+              [ -z "${f}" ] && continue
+              case "${f}" in
+                README.md|CHANGELOG.md|app/build.gradle.kts|gradle.properties|.github/workflows/build.yml|app/src/main/java/com/kooo/evcam/update/GithubReleases.java)
+                  if git checkout --ours -- "${f}" 2>/dev/null && git add -- "${f}"; then
+                    :
+                  else
+                    CODE_CONFLICTS="${CODE_CONFLICTS}${f}"$'\n'
+                  fi
+                  ;;
+                *)
+                  CODE_CONFLICTS="${CODE_CONFLICTS}${f}"$'\n'
+                  ;;
+              esac
+            done < <(git diff --name-only --diff-filter=U || true)
+
+            REMAINING=$(git diff --name-only --diff-filter=U || true)
+            if [ -z "${REMAINING}" ] && [ -z "${CODE_CONFLICTS}" ]; then
+              git commit --no-edit
+              MERGE_OK=true
+            else
+              CONFLICTS="${REMAINING:-${CODE_CONFLICTS}}"
+              git merge --abort || true
+            fi
+          fi
+
+          if [ "${MERGE_OK}" != "true" ]; then
+            echo "clean_merge=false" >> "${GITHUB_OUTPUT}"
+            RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            UPSTREAM_URL="https://github.com/dts88/zeekr-shortcut-car/releases/tag/${UPSTREAM_TAG}"
+            TITLE="Upstream Zeekr Shortcut ${UPSTREAM_TAG} has merge conflicts"
+            if ! gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq 'length' | grep -qx '[1-9][0-9]*'; then
+              BODY=$(cat <<EOF
+          Automatic sync detected new upstream release **${UPSTREAM_TAG}** (${UPSTREAM_URL}), but merging cleanly into \`main\` hit code conflicts in:
+
+          \`\`\`
+          ${CONFLICTS}
+          \`\`\`
+
+          \`main\` was left untouched (nothing was pushed). Resolve the merge locally on a PR branch and release \`${FORK_TAG}\`.
+
+          Workflow run: ${RUN_URL}
+          EOF
+              )
+              gh issue create --title "${TITLE}" --body "${BODY}"
+            fi
+            echo "::warning::Merge conflicts detected for ${UPSTREAM_TAG}; opened tracking issue and skipped release."
+            exit 0
+          fi
+
           # Always preserve our custom fork README.md verbatim even if upstream adds non-overlapping lines.
           git checkout "${PRE_MERGE_SHA}" -- README.md
 
@@ -175,26 +237,27 @@ jobs:
             git add -A
             git commit -m "chore(sync): merge upstream ${UPSTREAM_TAG} into fork as v${TARGET_VER} (versionCode=${NEXT_VC})"
           fi
+          echo "clean_merge=true" >> "${GITHUB_OUTPUT}"
 
       - name: Set up JDK 17
-        if: steps.check.outputs.has_update == 'true'
+        if: steps.local_merge.outputs.clean_merge == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
-        if: steps.check.outputs.has_update == 'true'
+        if: steps.local_merge.outputs.clean_merge == 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: ''
 
       - name: Set up Gradle
-        if: steps.check.outputs.has_update == 'true'
+        if: steps.local_merge.outputs.clean_merge == 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Cache Robolectric Maven repository
-        if: steps.check.outputs.has_update == 'true'
+        if: steps.local_merge.outputs.clean_merge == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository
@@ -202,18 +265,43 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-m2-robolectric-
 
-      - name: Run unit tests & build signed release APK
-        if: steps.check.outputs.has_update == 'true'
+      - name: Verify unit tests & build signed release APK before pushing
+        id: verify
+        if: steps.local_merge.outputs.clean_merge == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_TAG: ${{ steps.check.outputs.upstream_tag }}
+          FORK_TAG: ${{ steps.check.outputs.fork_tag }}
         run: |
+          set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest assembleRelease --stacktrace || (
+          if ./gradlew :app:testDebugUnitTest assembleRelease --stacktrace || (
             echo "First Gradle run failed (transient Maven/Robolectric download?), retrying once..."
             sleep 10
             ./gradlew :app:testDebugUnitTest assembleRelease --stacktrace
-          )
+          ); then
+            echo "verified=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "verified=false" >> "${GITHUB_OUTPUT}"
+            RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            UPSTREAM_URL="https://github.com/dts88/zeekr-shortcut-car/releases/tag/${UPSTREAM_TAG}"
+            TITLE="Upstream Zeekr Shortcut ${UPSTREAM_TAG} failed verification after merge"
+            if ! gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq 'length' | grep -qx '[1-9][0-9]*'; then
+              BODY=$(cat <<EOF
+          Automatic sync merged upstream **${UPSTREAM_TAG}** (${UPSTREAM_URL}) cleanly without git conflicts, but \`./gradlew :app:testDebugUnitTest assembleRelease\` failed.
+
+          \`main\` was left untouched (nothing was pushed). Check the workflow logs, adapt the fork locally on a PR branch, and release \`${FORK_TAG}\`.
+
+          Workflow run: ${RUN_URL}
+          EOF
+              )
+              gh issue create --title "${TITLE}" --body "${BODY}"
+            fi
+            echo "::warning::Post-merge verification failed for ${UPSTREAM_TAG}; main was NOT pushed."
+          fi
 
       - name: Prepare APK & push synced main + tag
-        if: steps.check.outputs.has_update == 'true'
+        if: steps.verify.outputs.verified == 'true'
         id: apk
         env:
           UPSTREAM_TAG: ${{ steps.check.outputs.upstream_tag }}
@@ -234,7 +322,7 @@ jobs:
           git push origin "refs/tags/${FORK_TAG}"
 
       - name: Publish fork GitHub Release
-        if: steps.check.outputs.has_update == 'true'
+        if: steps.verify.outputs.verified == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.check.outputs.fork_tag }}

@@ -1253,6 +1253,25 @@ public class CarMovesTest {
         FakeCar refused = new FakeCar();
         refused.acceptZoned = false;
         assertEquals(CarMoves.Result.UNAVAILABLE, run(refused, CarMoves.parkComfortToggle()));
+
+        assertTrue(CarMoves.isKnownQuickAction("park_comfort_toggle"));
+        assertTrue(CarMoves.isKnownQuickAction("park_comfort_on"));
+        assertTrue(CarMoves.isKnownQuickAction("park_comfort_off"));
+
+        FakeCar qaCar = new FakeCar();
+        qaCar.floats.put(key, 0f);
+        assertEquals(CarMoves.Result.DONE, run(qaCar, CarMoves.quickAction("park_comfort_on")));
+        assertEquals(Collections.singletonList(key + "=8.5"), qaCar.writes);
+        // Idempotent when already ON
+        assertEquals(CarMoves.Result.DONE, run(qaCar, CarMoves.quickAction("park_comfort_on")));
+        assertEquals(1, qaCar.writes.size());
+        assertEquals(CarMoves.Result.DONE, run(qaCar, CarMoves.quickAction("park_comfort_off")));
+        assertEquals(key + "=0.0", qaCar.writes.get(1));
+        // Idempotent when already OFF
+        assertEquals(CarMoves.Result.DONE, run(qaCar, CarMoves.quickAction("park_comfort_off")));
+        assertEquals(2, qaCar.writes.size());
+        assertEquals(CarMoves.Result.DONE, run(qaCar, CarMoves.quickAction("park_comfort_toggle")));
+        assertEquals(key + "=8.5", qaCar.writes.get(2));
     }
 
     @Test
