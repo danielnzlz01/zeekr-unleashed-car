@@ -11,12 +11,12 @@ commit message, not here.
 
 Nothing yet.
 
-## [4.26.1.1-beta] - 2026-12-29
+## [4.26.1.1-alpha] - 2026-12-29
 
-- **Upstream sync (`dts88/zeekr-shortcut-car` `v4.26.1-beta`):** merged native **Parking comfort** (`SETTING_FUNC_PARK_COMFORT_MODE_TIMER`) as a floating/smart button action and Places & Automation setting (with share code support).
+- **Upstream sync (`dts88/zeekr-shortcut-car` `v4.26.0-alpha` / `v4.26.1-beta`):** merged native **Parking comfort** (`SETTING_FUNC_PARK_COMFORT_MODE_TIMER`) as a floating/smart button action and Places & Automation setting (with share code support).
 - **Remote Parking Comfort Quick Actions (`CarMoves` / `SnapshotCommands`):** added `park_comfort_toggle`, `park_comfort_on`, and `park_comfort_off` over Bluetooth RFCOMM and `ntfy` E2E for 1-tap ZeekrUnleashed phone control and Jarvis voice commands.
-- **Hardened Upstream Sync CI (`sync-upstream.yml`):** replaced blind `-X ours` merging with strict `-X patience` merges, explicit fork-metadata allowlisting, pre-push unit test/APK verification, and automatic conflict tracking issues.
-- **Note from upstream `4.26.1-beta`:** Do not update App Lab to `1.0.0.26` or later or you will lose the ability to sideload apps.
+- **Hardened Alpha-Only Upstream Sync CI (`sync-upstream.yml`):** tracks upstream `-alpha` tags only (upstream `-beta` tags are changelog-only rollups), always emits `-alpha` fork releases, replaces blind `-X ours` with strict `-X patience` merges + fork-metadata allowlisting, verifies unit tests/APK before pushing, and opens deduplicated GitHub tracking issues on conflicts or failures.
+- **Note from upstream:** Do not update App Lab to `1.0.0.26` or later or you will lose the ability to sideload apps.
 
 ## [4.25.5.54-alpha] - 2026-12-22
 

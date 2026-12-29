@@ -83,14 +83,19 @@ jobs:
               text=True,
           ).splitlines()
           tags = [line.split("refs/tags/", 1)[1].strip() for line in raw_tags if "refs/tags/" in line]
-          tags = [t for t in tags if nums(split_core(t)[0])]
+          # Track upstream -alpha tags only: upstream -beta tags are changelog-only rollups of prior alphas,
+          # while -alpha tags always carry the latest features/fixes.
+          tags = [
+              t for t in tags
+              if nums(split_core(t)[0]) and split_core(t)[1].lower().startswith("alpha")
+          ]
 
           best = None
           for t in tags:
               if best is None or cmp_ver(t, best) > 0:
                   best = t
 
-          # Guardrail: check git ancestry of the latest upstream tag rather than comparing
+          # Guardrail: check git ancestry of the latest upstream -alpha tag rather than comparing
           # upstream's 3-part tag against the fork's versionName, so fork releases never mask upstream drops
           # and orphaned historical tags on old branches are ignored.
           needs_sync = bool(best) and not is_ancestor(f"refs/tags/upstream/{best}")
@@ -98,14 +103,14 @@ jobs:
           gh_out = os.environ["GITHUB_OUTPUT"]
           with open(gh_out, "a", encoding="utf-8") as f:
               if needs_sync:
-                  u_core, u_pre = split_core(best)
-                  c_core, c_pre = split_core(cur_ver)
+                  u_core, _ = split_core(best)
+                  c_core, _ = split_core(cur_ver)
                   u_nums = nums(u_core)
                   c_nums = nums(c_core)
                   u_base = tuple((u_nums + [0, 0, 0])[:3])
                   c_base = tuple((c_nums + [0, 0, 0])[:3])
                   c_fork = c_nums[3] if len(c_nums) >= 4 else 0
-                  suffix = f"-{u_pre}" if u_pre else ("" if not u_pre and u_base > c_base else (f"-{c_pre}" if c_pre else ""))
+                  suffix = "-alpha"
 
                   if u_base > c_base:
                       fork_ver = f"{u_base[0]}.{u_base[1]}.{u_base[2]}.1{suffix}"
@@ -115,7 +120,7 @@ jobs:
                       fork_ver = f"{c_base[0]}.{c_base[1]}.{c_base[2]}.{c_fork + 1}{suffix}"
 
                   fork_tag = f"v{fork_ver}"
-                  print(f"Found unmerged upstream tag {best} (current fork={cur_ver}, vc={cur_vc}) -> releasing {fork_tag}")
+                  print(f"Found unmerged upstream alpha tag {best} (current fork={cur_ver}, vc={cur_vc}) -> releasing {fork_tag}")
                   f.write("has_update=true\n")
                   f.write(f"upstream_tag={best}\n")
                   f.write(f"fork_tag={fork_tag}\n")
