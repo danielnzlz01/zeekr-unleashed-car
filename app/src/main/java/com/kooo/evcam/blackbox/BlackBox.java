@@ -41,70 +41,25 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/**
- * 黑匣子：把「我们请求了什么」和「实际发生了什么」成对记下来。
- *
- * <h3>为什么需要它</h3>
- *
- * <p>启动、保活、退出这一块是好几轮改动叠出来的，而它到底有没有生效，<b>代码上看不出来</b>：
- * 应用能做的只是发出请求（起服务、拿唤醒锁、注册广播、申请权限），至于这台车机的 ROM
- * 是照做、是悄悄忽略、还是明着拒绝，只有实测知道。已经栽过一次：看到 {@code START_STICKY}
- * 就以为服务会被拉起来，漏了「那是个普通后台服务」这一层。</p>
- *
- * <p>所以这里<b>只记录，不判断，也不做任何动作</b>。攒够一段时间的时间线之后，
- * 「哪些是系统真的听了、哪些是它装没听见」自己就浮出来了。</p>
- *
- * <h3>每一行都自带三个时间</h3>
- *
- * <pre>
- *   09-20 14:32:07.412  up=1832s  slept=417s  pid=12841  service CameraForegroundService onCreate
- * </pre>
- *
- * <ul>
- *   <li>{@code up} —— 开机以来的<b>清醒</b>时长（{@code uptimeMillis}，不含深度睡眠）；</li>
- *   <li>{@code slept} —— 开机以来<b>深度睡眠</b>的累计时长（{@code elapsedRealtime} 减 {@code uptimeMillis}）。
- *       停一夜之后这个数涨了多少，就是车机真正睡了多久 —— 「防止休眠有没有用」直接看它；</li>
- *   <li>{@code pid} —— 进程号。换了号就是换了一条命，中间那段空白就是「我们不在」。</li>
- * </ul>
- *
- * <h3>高频广播只数不记</h3>
- *
- * <p>{@code BATTERY_CHANGED} 这种在车上可能几秒一次，全记下来会把文件刷爆。所以
- * {@link #count} 的做法是：<b>第一次立刻记</b>（「它到底会不会来」这个问题，第一次就回答完了），
- * 之后只累加，每隔一段时间汇总一行。</p>
- *
- * <p>文件在应用私有目录的 {@code blackbox/} 下，重启还在，诊断报告会带上。</p>
- *
- * <p>U 盘上另存一份（{@link #USB_FILE}，和导出的诊断报告同一个文件夹，{@link StorageHelper#usbLogDir}；项目所有者 2026-11-15）：
- * App Lab 丢了、应用重装以后，私有目录那一份没了，U 盘上的还在；诊断报告里比私有目录那一份更早的时间线从它取（{@link #exportUsbBefore}）。
- * 写 U 盘在自己的线程上，盘慢、盘不在都不耽误私有目录那一份。</p>
- */
 public final class BlackBox {
 
     private static final String TAG = "BlackBox";
     private static final String DIR = "blackbox";
     private static final String FILE = "events.log";
     private static final String OLD_FILE = "events.1.log";
-    /** U 盘上那一份（{@link StorageHelper#usbLogDir}）。 */
     static final String USB_FILE = "blackbox.log";
     private static final String USB_OLD_FILE = "blackbox.1.log";
-    /** U 盘上那一份超过这么大就轮换，只留上一份。 */
     private static final long USB_FILE_LIMIT_BYTES = 2L * 1024L * 1024L;
 
-    /** 超过这么大就轮换，只留上一份。 */
     private static final long FILE_LIMIT_BYTES = 512L * 1024L;
 
-    /** 计数类事件多久汇总一行。 */
     private static final long COUNT_FLUSH_MS = 5 * 60 * 1000L;
 
-    /** 还没拿到 Context 时先攒在内存里的上限。 */
     private static final int PENDING_LIMIT = 200;
 
     private static final Object LOCK = new Object();
-    /** 写盘只在这条线程上：别的线程记一行只是入队（以前每条要紧事件都在调用线程上 fsync）。 */
     private static final HandlerThread THREAD = new HandlerThread("blackbox");
     private static final Handler BOX;
-    /** 写 U 盘那一份只在这条线程上：U 盘写得慢、掉了，都不耽误私有目录那一份。 */
     private static final HandlerThread USB_THREAD = new HandlerThread("blackbox-usb");
     private static final Handler USB;
 
@@ -115,9 +70,7 @@ public final class BlackBox {
         USB = new Handler(USB_THREAD.getLooper());
     }
 
-    /** U 盘不在、写不进时少写了几行（只在 U 盘线程上动）：接上时先记一句。 */
     private static int usbMissed;
-    /** 写 U 盘正在出错（只在 U 盘线程上动）：一阵只往日志里报一次。 */
     private static boolean usbFailing;
     private static final List<String> PENDING = new ArrayList<>();
     private static final Map<String, int[]> COUNTS = new LinkedHashMap<>();
@@ -125,27 +78,13 @@ public final class BlackBox {
     private static volatile Context appContext;
     private static volatile boolean started;
     private static long lastCountFlushMs;
-    /** 进程起来的时刻（开机起算，含深睡），拉起者那一行用来算「多久之后才知道是谁」。 */
     private static long startedAtMs;
-    /** 真正的拉起者记过了没。 */
     private static volatile boolean starterNoted;
-    /** 这个进程是不是车机重启后第一次运行（{@link #noteBootIfNew} 查出来的，进程内不变）。 */
     private static volatile boolean rebootedSinceLastRun;
 
     private BlackBox() {
     }
 
-    // ================================================================= 接上
-
-    /**
-     * 进程里<b>最早跑到的那个组件</b>调用，记下「这一条命是被谁开的」。
-     *
-     * <p>这一行最值钱：它直接回答「退出之后还有什么会把我们拉起来」。
-     * 重复调用无害，只有第一次算数。</p>
-     *
-     * @param starter 谁在调用，例如 {@code "ContentProvider"}、{@code "Service:CameraForegroundService"}、
-     *                {@code "Receiver:android.bluetooth.device.action.ACL_CONNECTED"}
-     */
     public static void attach(Context context, String starter) {
         if (context == null) {
             return;
@@ -292,19 +231,11 @@ public final class BlackBox {
         note(line.toString());
     }
 
-    // ================================================================= 写
-
     private static void write(String event, boolean sync) {
-        // 时间戳在调用线程上取（记的是事发的时刻），写盘排到黑匣子线程上
         final String line = stamp() + "  " + event;
         BOX.post(() -> writeNow(line, sync));
     }
 
-    /**
-     * 等黑匣子线程把已经排队的都写完，最多等 {@code timeoutMs}。
-     *
-     * <p>只给退出（紧接着 {@code System.exit}）、崩溃处理器和导出报告用；别处不该等。U 盘那一份接着等，两份合起来不超过 {@code timeoutMs}。</p>
-     */
     public static void flush(long timeoutMs) {
         Looper here = Looper.myLooper();
         if (here == THREAD.getLooper() || here == USB_THREAD.getLooper()) {
@@ -315,7 +246,6 @@ public final class BlackBox {
         drain(USB, deadline);
     }
 
-    /** 等这条线程把已经排队的做完，最晚到 {@code deadline}（uptime）。 */
     private static void drain(Handler handler, long deadline) {
         long left = deadline - SystemClock.uptimeMillis();
         if (left <= 0) {

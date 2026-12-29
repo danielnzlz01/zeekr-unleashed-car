@@ -13,19 +13,6 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.util.List;
 
-/**
- * 「发送到手机」这条链路的实测情况，写进诊断报告。
- *
- * <h3>为什么要单独一节</h3>
- *
- * <p>扫码打不开时，问题可能在三个地方：<b>网卡上根本没有可用地址</b>、
- * <b>地址挑错了</b>、或者<b>端口起不来</b>。这三件事在车上都看不出来，
- * 从截图更看不出来 —— 只能让报告把它们分开写清楚。</p>
- *
- * <p>报告是随时导出的，不要求分享服务正在运行，所以这里不去碰
- * {@link FileShareServer} 的实例，只做两件不干扰任何东西的事：
- * 列地址、试着占一个端口再立刻放掉。</p>
- */
 public final class ShareDiagnostics {
 
     private ShareDiagnostics() {

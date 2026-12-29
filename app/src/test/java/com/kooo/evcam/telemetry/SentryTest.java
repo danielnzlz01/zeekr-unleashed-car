@@ -27,10 +27,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/**
- * 哨兵的警戒、报警（{@link Sentry}，项目所有者 2026-11-28「先读取、记录在信息条、log中，确认了之后，再动相机管家」）：
- * 读得出来、记得下来；做判断的地方照旧看不到它们。
- */
 public class SentryTest {
 
     @Test

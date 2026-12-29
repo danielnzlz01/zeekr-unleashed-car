@@ -77,18 +77,14 @@ public final class SettingsBackup {
 
     private static final String TAG = "SettingsBackup";
 
-    /** 文件里标明「这是设置文件」。 */
     static final String KIND = "zeekr_shortcut_settings";
-    /** 文件格式。结构变了就加一：格式不同的不导入（和大版本不同一样，不做兼容）。 */
     static final int FORMAT = 1;
     static final String FILE_PREFIX = "zeekr_settings_";
     static final String FILE_SUFFIX = ".json";
-    /** 文件名里的时间，和诊断报告的写法一样：按名字排就是按时间排。 */
     private static final String FILE_TIME = "yyyyMMdd_HHmmss";
     /** 设置文件最大多大：4 MB 以容纳自定义哨兵语音 WAV（两段各 <= 512 KB 的 Base64）。 */
     private static final long MAX_FILE_BYTES = 4L * 1024L * 1024L;
 
-    /** 一项设置的类型（SharedPreferences 能存的那几种）。 */
     private static final String TYPE_BOOLEAN = "boolean";
     private static final String TYPE_INT = "int";
     private static final String TYPE_LONG = "long";
@@ -182,32 +178,22 @@ public final class SettingsBackup {
         return out;
     }
 
-    /** 导出、导入用的目录：诊断报告存的那个（跟着存储位置）。 */
     public static File folder(Context context) {
         return StorageHelper.getExportDir(context);
     }
 
-    // ================================================================= 导入
-
-    /** 读出来的一份设置文件：能不能导入、为什么。 */
     public static final class Backup {
 
         public enum Status {
-            /** 能导入。 */
             OK,
-            /** 别的大版本、或者别的格式导出的：不导入。 */
             OTHER_VERSION,
-            /** 读不了：不是设置文件、坏了、太大。 */
             UNREADABLE
         }
 
         public final File file;
         public final Status status;
-        /** 导出它的应用版本；读不出来是空字符串。 */
         public final String appVersion;
-        /** 导出的时刻（墙钟毫秒）；读不出来是 0。 */
         public final long exportedAt;
-        /** 解析好、待写回的值（只有 OK 才有）：存储名 → 键 → 值。 */
         final Map<String, Map<String, Object>> values;
         /** 可选的自定义哨兵语音 WAV（slot -> 原始 WAV 字节）。 */
         final Map<String, byte[]> deterAudio;
@@ -223,7 +209,6 @@ public final class SettingsBackup {
         }
     }
 
-    /** 目录里的设置文件，新的在前（文件名里的时间）。读目录是 I/O：后台线程。 */
     public static List<File> list(Context context) {
         File dir = folder(context);
         File[] found = dir == null ? null : dir.listFiles((d, name) -> isSettingsFile(name));
@@ -239,7 +224,6 @@ public final class SettingsBackup {
         return files;
     }
 
-    /** 读一个文件，查种类、格式和大版本，把值整份解析好。读不了不抛：状态里说。I/O：后台线程。 */
     public static Backup read(Context context, File file) {
         try {
             if (file.length() > MAX_FILE_BYTES) {
@@ -378,9 +362,6 @@ public final class SettingsBackup {
         return VersionName.major(appVersion(context));
     }
 
-    // ================================================================= 纯函数（测试直接调）
-
-    /** 文件格式相同、大版本相同才导入。认不出版本号的一律不导入。 */
     static boolean compatible(int format, String fileVersion, String appVersion) {
         int major = VersionName.major(fileVersion);
         return format == FORMAT && major >= 0 && major == VersionName.major(appVersion);
@@ -394,12 +375,9 @@ public final class SettingsBackup {
         return FILE_PREFIX + new SimpleDateFormat(FILE_TIME, Locale.US).format(new Date(wallMs)) + FILE_SUFFIX;
     }
 
-    /** 这一项要不要导出、导入：设置里的运行状态不要，视频流配置全要。 */
     static boolean carries(String store, String key) {
         return !AppConfig.PREF_NAME.equals(store) || !AppConfig.isRuntimeState(key);
     }
-
-    // ================================================================= 编码
 
     private static JSONObject encode(String store, Map<String, ?> all) throws JSONException {
         JSONObject out = new JSONObject();
@@ -419,7 +397,6 @@ public final class SettingsBackup {
                 }
                 item.put("value", array);
             } else if (value instanceof Float) {
-                // 按 Float 自己的写法存（0.1 而不是 0.10000000149011612），读回来再转成 float 一模一样
                 item.put("value", Double.parseDouble(value.toString()));
             } else {
                 item.put("value", value);
@@ -515,8 +492,6 @@ public final class SettingsBackup {
             editor.putStringSet(key, (Set<String>) value);
         }
     }
-
-    // ================================================================= 杂项
 
     private static SharedPreferences prefs(Context app, String store) {
         return app.getSharedPreferences(store, Context.MODE_PRIVATE);
