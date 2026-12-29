@@ -21,33 +21,10 @@ import com.kooo.evcam.blackbox.BlackBox;
 import com.kooo.evcam.camera.CameraKeeper;
 import com.kooo.evcam.overlay.OverlayCoordinator;
 
-/**
- * 开机自启动（规格 §2.5）的统一入口：收到各类信号、判断自己能正常运行了，就把核心程序起来。
- *
- * <p>核心程序 = 用户设定状态里开着的那些：悬浮按钮、超级镜子、盲区画面、录像（自动录制；被结束之前在录、等着接回的那一次）。
- * 谁来调：人回来的那一下（亮屏，{@code ScreenState}）、周期任务跑到时（睡醒后一秒内必跑）。
- * 幂等，多调无害：已经在的不重复起。</p>
- *
- * <p>只有「开机自启动」开着才做（规格 §2.5：它管的是 App 不在时要不要带回来）；
- * 用户退出了不做（§2.5）。主界面还在的时候，它自己会回到设定状态（§0），这里只管它不在的情况。
- * 录像要不要开（接着录「这一趟要录」、这一趟还没看过的启动自动录制）只告诉相机管家，它判（{@link CameraKeeper#appRestored}）；
- * 现在用不了相机（前台服务是后台起的）时，它开录那一下先把主界面带到前面，带着提示显示 3 秒、没人碰就退回后台
- * （{@link #bringUpMainForRecording}，1.6；2026-11-21 以前是闪一下就退）。</p>
- *
- * <p>屏幕黑着（熄屏 = 人不在车上，{@code ScreenState}）时什么都不做（项目所有者 2026-11-21：车自己醒来、进程被拉起来，
- * 人不在就不取车机的资源）；人回来了的那一下（亮屏）再照设置恢复。
- * 屏幕此刻不知道黑没黑（进程刚起来、安卓刚亮在等车辆信号）时排到知道了再做（{@code ScreenState.whenKnown}，C11）。
- * 谁来调都先排到主线程上（C8）：保活任务在 WorkManager 的线程上调，而相机管家只在主线程上动。</p>
- */
 public final class Recovery {
 
     private static final String TAG = "Recovery";
-    /** 拉主界面时带上：它不是人点开的，这一趟的录像选择不清（规格 §2.5）。 */
     public static final String EXTRA_SILENT = "from_service_restart";
-    /**
-     * 拉主界面时带上：它是应用为了用相机带到前面的，照常显示、带一条提示倒数 3 秒，没人碰就退回后台
-     * （ui-spec §十九「回到前台的提示」）。
-     */
     public static final String EXTRA_RETURNS = "returns_to_background";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -56,11 +33,6 @@ public final class Recovery {
     private Recovery() {
     }
 
-    /**
-     * 按开机自启动的规矩恢复（任何线程都能调）：排到主线程上，屏幕知道黑没黑了再做（{@link #restoreNow}）。
-     *
-     * @param why 谁叫的（ASCII，进黑匣子）
-     */
     public static void restore(Context context, String why) {
         MAIN.post(() -> com.kooo.evcam.screen.ScreenState.whenKnown(() -> {
             try {
@@ -71,15 +43,6 @@ public final class Recovery {
         }));
     }
 
-    /**
-     * 因熄屏自己退下去的主界面，屏幕亮了就接回来（规格 §0：停车熄屏是特殊情况，亮了就回到用户设定的状态）。
-     *
-     * <p>只认「是它自己因为熄屏退下去的」这个记号：用户自己切走的、从来没进过前台的，一律不动。
-     * 界面还活着就把它挪到前面；已经没了（停车时我们关掉的，或者被系统收走了）就重新起一个（带记号，这一趟的录像选择不清，规格 §2.5）。
-     * ScreenState 在亮屏时调；进程在屏幕亮着时被拉起来也调一次（那时没有亮屏事件可听）；为录像拉主界面时记号还在的也走这里
-     * （{@link #bringUpMainForRecording}）。都在屏幕亮着时。熄屏 v3 起「熄屏」是屏幕真黑了：
-     * 车主下车、屏幕一黑记号就记上，开车门亮屏时主界面就接回来（以前要等几分钟后车机下电那一次熄屏才记）。</p>
-     */
     public static void bringBackUiAfterScreenOn(Context context) {
         try {
             AppConfig config = new AppConfig(context);
@@ -88,8 +51,6 @@ public final class Recovery {
             }
             config.setUiLeftForScreenOff(false);
             if (com.kooo.evcam.camera.StallWatch.isForeground()) {
-                // 记号是熄屏那一刻记的（主界面在前就记，进程被车机结束了也接得回来）；人在停车之前就回来了（熄屏不到 40 秒）
-                // 它就还在前面，不用再拉
                 return;
             }
             boolean alive = mainScreenAlive();

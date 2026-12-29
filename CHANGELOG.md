@@ -11,6 +11,13 @@ commit message, not here.
 
 Nothing yet.
 
+## [4.26.1.1-beta] - 2026-12-29
+
+- **Upstream sync (`dts88/zeekr-shortcut-car` `v4.26.1-beta`):** merged native **Parking comfort** (`SETTING_FUNC_PARK_COMFORT_MODE_TIMER`) as a floating/smart button action and Places & Automation setting (with share code support).
+- **Remote Parking Comfort Quick Actions (`CarMoves` / `SnapshotCommands`):** added `park_comfort_toggle`, `park_comfort_on`, and `park_comfort_off` over Bluetooth RFCOMM and `ntfy` E2E for 1-tap ZeekrUnleashed phone control and Jarvis voice commands.
+- **Hardened Upstream Sync CI (`sync-upstream.yml`):** replaced blind `-X ours` merging with strict `-X patience` merges, explicit fork-metadata allowlisting, pre-push unit test/APK verification, and automatic conflict tracking issues.
+- **Note from upstream `4.26.1-beta`:** Do not update App Lab to `1.0.0.26` or later or you will lose the ability to sideload apps.
+
 ## [4.25.5.54-alpha] - 2026-12-22
 
 - Engineering Audit & Reliability Hardening (`HudMirror` / `HudNavConfig` / `CarBtBridgeServer` / `SnapshotCommands` / `ReadyToDrive` / `ValetGuard` / `TripChargeRecorder` / `AutoSunshade` / `CarMoves`): fixed HUD Mirror surface/projection release and config merge edge cases; hardened Bluetooth bridge framing, watchdog, and event-loop lifecycle; moved `ntfy` publishing onto a dedicated worker with direct BT ACK and USB file-descriptor cleanup; eliminated 12V-wakeup polling in trip recording; throttled Auto-Sunshade GPS writes and removed legacy BT phone picker; cached rain-sensor state and retired the deprecated `hvac_probe` command.
@@ -204,6 +211,20 @@ Nothing yet.
 
 - Upstream sync: merged `dts88/zeekr-shortcut-car` `v4.25.1-alpha` and `v4.25.2-alpha` (larger Cluster blind-spot view and updated Cluster speed-limit/blind-spot window rendering).
 - Fork releases & CI: switched fork tags to 4-part `vX.Y.Z.N-alpha` versioning and git-ancestry upstream sync detection so upstream releases are never skipped when fork hotfixes increment the 4th segment.
+
+## [4.26.1-beta] - 2026-12-29
+
+**New since 4.13.9-beta**
+
+- **Places and automation.** Rules of the form when / and / then, with up to 10 places (arriving at, leaving, at or away from a place). Rules can change the drive mode, hill descent control, low-speed emergency braking, air circulation, rear climate, Sentry Mode, the tailgate opening limit and parking comfort. A rule can be shared as a share code or QR code, or shared to zeekr.autos, which receives only the code. Built on Calvin Bui's restore-at-start work.
+- **Sentry alerts over ntfy (experimental), designed by Fabbbrrr.** When Sentry Mode is triggered, one alert, with a compressed surround view picture if chosen, goes straight to your phone through ntfy. One-way: the car takes no commands.
+- **Speed limits on the floating button** for Singapore, Malaysia and Hong Kong, from OpenStreetMap data packages on zeekr.autos.
+- **New button action: Parking comfort.**
+- **Info bar:** Sentry Mode alert and alarm, and whether someone is sitting in the rear seats.
+
+## [4.26.0-alpha] - 2026-12-29
+
+- Floating button, smart buttons and Places and automation: new Parking comfort action ([#307](https://github.com/dts88/zeekr-shortcut-car/issues/307)).
 
 ## [4.25.2-alpha] - 2026-12-02
 

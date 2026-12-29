@@ -13,10 +13,6 @@ import androidx.annotation.NonNull;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 
-/**
- * 定时保活任务
- * 每15分钟执行一次，确保应用进程保持活跃
- */
 public class KeepAliveWorker extends Worker {
     private static final String TAG = "KeepAliveWorker";
 
