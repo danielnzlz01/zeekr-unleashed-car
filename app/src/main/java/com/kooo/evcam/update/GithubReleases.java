@@ -215,12 +215,14 @@ public final class GithubReleases {
         }
     }
 
-    /** 挑出这个版本里的 APK 附件；没有就返回 null。 */
-    private static Release toRelease(JSONObject release) {
+    /** 挑出这个版本里的 APK 附件；优先选 ZeekrUnleashedCar*.apk，避免旧命名的残留资产抢占更新。 */
+    static Release toRelease(JSONObject release) {
         JSONArray assets = release.optJSONArray("assets");
         if (assets == null) {
             return null;
         }
+        JSONObject fallback = null;
+        JSONObject preferred = null;
         for (int i = 0; i < assets.length(); i++) {
             JSONObject asset = assets.optJSONObject(i);
             if (asset == null) {
@@ -228,19 +230,30 @@ public final class GithubReleases {
             }
             String name = asset.optString("name", "");
             String url = asset.optString("browser_download_url", "");
-            if (name.toLowerCase(java.util.Locale.US).endsWith(".apk") && !url.isEmpty()) {
-                return new Release(
-                        release.optString("tag_name", ""),
-                        name,
-                        url,
-                        asset.optLong("size", 0),
-                        asset.optString("digest", ""),
-                        release.optString("html_url", ""),
-                        release.optString("body", ""),
-                        "");
+            String lower = name.toLowerCase(java.util.Locale.US);
+            if (lower.endsWith(".apk") && !url.isEmpty()) {
+                if (lower.startsWith("zeekrunleashedcar")) {
+                    preferred = asset;
+                    break;
+                }
+                if (fallback == null) {
+                    fallback = asset;
+                }
             }
         }
-        return null;
+        JSONObject chosen = preferred != null ? preferred : fallback;
+        if (chosen == null) {
+            return null;
+        }
+        return new Release(
+                release.optString("tag_name", ""),
+                chosen.optString("name", ""),
+                chosen.optString("browser_download_url", ""),
+                chosen.optLong("size", 0),
+                chosen.optString("digest", ""),
+                release.optString("html_url", ""),
+                release.optString("body", ""),
+                "");
     }
 
     public static void download(Release release, File target, ProgressListener listener)
