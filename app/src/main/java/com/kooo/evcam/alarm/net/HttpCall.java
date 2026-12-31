@@ -41,6 +41,7 @@ public final class HttpCall {
         private boolean fixedLength = true;
         private boolean followRedirects = true;
         private boolean useCaches = true;
+        private int readTimeoutMs = READ_TIMEOUT_MS;
 
         private Request(String method, String url) {
             this.method = method;
@@ -74,13 +75,20 @@ public final class HttpCall {
             return this;
         }
 
+        public Request readTimeoutMs(int timeoutMs) {
+            if (timeoutMs > 0) {
+                this.readTimeoutMs = timeoutMs;
+            }
+            return this;
+        }
+
         public Reply send() throws IOException {
             HttpURLConnection connection = null;
             try {
                 connection = (HttpURLConnection) new URL(url).openConnection();
                 connection.setRequestMethod(method);
                 connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                connection.setReadTimeout(READ_TIMEOUT_MS);
+                connection.setReadTimeout(readTimeoutMs);
                 connection.setInstanceFollowRedirects(followRedirects);
                 connection.setUseCaches(useCaches);
                 for (Map.Entry<String, String> header : headers.entrySet()) {

@@ -1705,10 +1705,6 @@ public class CodecVideoRecorder {
     private FallbackDirs fallbackDirs;
 
     private static final long SYNC_INTERVAL_MS = 5_000L;
-    private static final long MAX_ADAPTIVE_SYNC_INTERVAL_MS = 30_000L;
-    private static final long SLOW_SYNC_BACKOFF_THRESHOLD_MS = 400L;
-    private static final long FAST_SYNC_RECOVER_THRESHOLD_MS = 150L;
-    private volatile long syncIntervalMs = SYNC_INTERVAL_MS;
     private static final long WRITER_SLICE_MS = 200L;
     private static final long ADMIT_WAIT_MS = 50L;
     private static final long EOS_DRAIN_MS = 2_000L;
@@ -2461,7 +2457,7 @@ public class CodecVideoRecorder {
             }
             Handler handler = writerHandler;
             if (handler != null && !writerQuit) {
-                handler.postDelayed(this, syncIntervalMs);
+                handler.postDelayed(this, SYNC_INTERVAL_MS);
             }
         }
     };
@@ -2484,25 +2480,8 @@ public class CodecVideoRecorder {
             return;
         }
         writerBeat.endTask();
-        long tookMs = Math.max(0L, StallWatch.now() - start);
-        adjustSyncInterval(tookMs);
         StallWatch.noteOp(writerBeat, cameraId, "sync", start);
         ring.markSynced(point);
-    }
-
-    private void adjustSyncInterval(long tookMs) {
-        long cur = syncIntervalMs;
-        if (tookMs >= SLOW_SYNC_BACKOFF_THRESHOLD_MS) {
-            long next = (cur < 15_000L) ? 15_000L : MAX_ADAPTIVE_SYNC_INTERVAL_MS;
-            if (next != cur) {
-                syncIntervalMs = next;
-                AppLog.i(TAG, "Camera " + cameraId + " slow USB fsync (" + tookMs
-                        + "ms) -> backing off sync interval to " + (next / 1000L) + "s");
-            }
-        } else if (tookMs < FAST_SYNC_RECOVER_THRESHOLD_MS && cur > SYNC_INTERVAL_MS) {
-            long next = (cur > 15_000L) ? 15_000L : SYNC_INTERVAL_MS;
-            syncIntervalMs = next;
-        }
     }
 
     private boolean closeMuxer(String stage) {

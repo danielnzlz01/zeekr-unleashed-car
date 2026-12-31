@@ -95,7 +95,7 @@ public final class RadxaHudClient implements ScreenState.Listener {
     private static final long PREAMBLE_TIMEOUT_MS = 5_000L;
     private static final long IDLE_WATCHDOG_MS = 10_000L;
     /** Grace window after waking from an armed Sentry park before suspecting a Radxa USB brownout hang. */
-    static final long POST_SENTRY_BOOT_WATCHDOG_MS = 75_000L;
+    static final long POST_SENTRY_BOOT_WATCHDOG_MS = 150_000L;
 
     /**
      * Release debounce on {@link #endBtYield()}: multi-chunk transfers ({@code diag_json},

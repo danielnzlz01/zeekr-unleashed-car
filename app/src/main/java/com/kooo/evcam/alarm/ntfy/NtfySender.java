@@ -58,15 +58,20 @@ public final class NtfySender {
         return publish("PUT", url, jpeg, encrypted ? "application/octet-stream" : "image/jpeg");
     }
 
+    private static final int PHOTO_READ_TIMEOUT_MS = 45_000;
+
     private static AlertChannel.Result publish(String method, String url, byte[] body, String type) {
         try {
-            HttpCall.Reply reply = HttpCall.request(method, url)
+            HttpCall.Request req = HttpCall.request(method, url)
                     .header("Accept", "application/json")
                     .header("Content-Type", type)
                     .body(body)
                     .noRedirects()
-                    .noCaches()
-                    .send();
+                    .noCaches();
+            if ("PUT".equals(method)) {
+                req.readTimeoutMs(PHOTO_READ_TIMEOUT_MS);
+            }
+            HttpCall.Reply reply = req.send();
             if (reply.code == 200) {
                 return AlertChannel.Result.ok();
             }

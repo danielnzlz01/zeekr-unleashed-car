@@ -984,9 +984,13 @@ public final class CarBtBridgeServer {
             }
         } catch (Throwable t) {
             long elapsedMs = Math.max(0L, android.os.SystemClock.elapsedRealtime() - startedAtMs);
-            BlackBox.note("BT bridge error (" + cmdLabel + ", " + elapsedMs + "ms): "
-                    + t.getClass().getSimpleName()
-                    + (t.getMessage() != null ? " " + t.getMessage() : ""));
+            if (t instanceof IOException && com.kooo.evcam.screen.ScreenState.dark()) {
+                BlackBox.note("BT bridge disconnected after screen-off (" + cmdLabel + ", " + elapsedMs + "ms)");
+            } else {
+                BlackBox.note("BT bridge error (" + cmdLabel + ", " + elapsedMs + "ms): "
+                        + t.getClass().getSimpleName()
+                        + (t.getMessage() != null ? " " + t.getMessage() : ""));
+            }
         } finally {
             if (yieldedRadxa) {
                 com.kooo.evcam.hudnav.RadxaHudClient.endBtYield();
