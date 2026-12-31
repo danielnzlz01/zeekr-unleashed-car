@@ -284,4 +284,33 @@ public class UsbVideoExporterTest {
         assertEquals("evcam", evRoot.get("source").getAsString());
         assertEquals(45_000L, evRoot.get("eventPosMs").getAsLong());
     }
+
+    @Test
+    public void scanUsbTreeSummaryPrioritizesNewestVideoFolders() throws Exception {
+        File usbRoot = tmp.newFolder("usb_scan_root");
+        File apark = new File(usbRoot, "DVR/APARK");
+        assertTrue(apark.mkdirs());
+        // Create 26 old empty folders that previously filled MAX_SUMMARY_FOLDERS (24)
+        for (int i = 1; i <= 26; i++) {
+            assertTrue(new File(apark, String.format("2026-06-%02d_10_00_00", i)).mkdirs());
+        }
+        // Create a recent December folder with an actual video clip
+        File decDir = new File(apark, "2026-12-30_20_10_14");
+        assertTrue(decDir.mkdirs());
+        try (FileOutputStream fos = new FileOutputStream(new File(decDir, "2026-12-30_20_10_14_alert_360.mp4"))) {
+            fos.write(new byte[]{1, 2, 3, 4});
+        }
+
+        JsonObject summary = UsbVideoExporter.scanUsbTreeSummary(usbRoot);
+        JsonArray folders = summary.getAsJsonArray("folders");
+        boolean foundDecWithVideo = false;
+        for (int i = 0; i < folders.size(); i++) {
+            JsonObject f = folders.get(i).getAsJsonObject();
+            if ("DVR/APARK/2026-12-30_20_10_14".equals(f.get("path").getAsString())) {
+                assertEquals(1, f.get("videoCount").getAsInt());
+                foundDecWithVideo = true;
+            }
+        }
+        assertTrue("Expected newest video-bearing APARK folder to survive 24-folder cap", foundDecWithVideo);
+    }
 }

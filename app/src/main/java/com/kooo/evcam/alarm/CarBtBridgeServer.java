@@ -560,6 +560,13 @@ public final class CarBtBridgeServer {
         while (gen == generation && !loggedUnsupported && !Thread.currentThread().isInterrupted()) {
             BluetoothServerSocket server = null;
             try {
+                if (com.kooo.evcam.screen.ScreenState.dark()) {
+                    eventRuntimeStatus = "screen_off";
+                    needRecoveredLog = true;
+                    backoffMs = 2_000L;
+                    Thread.sleep(1_000L);
+                    continue;
+                }
                 awaitUpgradeBindGrace();
                 BluetoothManager mgr = (BluetoothManager) appCtx.getSystemService(Context.BLUETOOTH_SERVICE);
                 BluetoothAdapter adapter = mgr != null ? mgr.getAdapter() : null;
@@ -596,6 +603,18 @@ public final class CarBtBridgeServer {
             } catch (IOException | RuntimeException e) {
                 if (gen != generation || loggedUnsupported || Thread.currentThread().isInterrupted()) {
                     return;
+                }
+                if (com.kooo.evcam.screen.ScreenState.dark()) {
+                    eventRuntimeStatus = "screen_off";
+                    needRecoveredLog = true;
+                    backoffMs = 2_000L;
+                    try {
+                        Thread.sleep(1_000L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    continue;
                 }
                 String errName = e.getClass().getSimpleName();
                 eventRuntimeStatus = "retrying:" + errName;

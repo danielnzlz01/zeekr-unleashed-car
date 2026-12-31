@@ -615,6 +615,9 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
             appliedComfortThisTrip = true;
         }
 
+        boolean driverReady = isDriverReadyForAutomation(
+                r == null ? null : r.bool(Signal.SEAT_DRIVER),
+                r == null ? null : r.code(Signal.IGNITION));
         Plan plan = evaluateWithMode(
                 true,
                 preferredModeCode,
@@ -625,7 +628,7 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
                 valet
         );
 
-        if (plan.targetDriveMode != null && !comfortInFlight) {
+        if (driverReady && plan.targetDriveMode != null && !comfortInFlight) {
             long nowElapsed = SystemClock.elapsedRealtime();
             if (lastComfortAttemptElapsedMs == 0L || (nowElapsed - lastComfortAttemptElapsedMs) >= MIN_RETRY_GAP_MS) {
                 lastComfortAttemptElapsedMs = nowElapsed;
@@ -677,11 +680,11 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
                     }));
         }
 
-        // Smart Seat & Cabin Comfort (once per trip, only when corresponding toggle is ON)
+        // Smart Seat & Cabin Comfort (once per trip, only when corresponding toggle is ON and driver is present)
         boolean anySeatRuleEnabled = store.autoSeatVentEnabled()
                 || store.autoSeatHeatEnabled()
                 || store.autoSteerHeatEnabled();
-        if (anySeatRuleEnabled && !appliedSeatComfortThisTrip && r != null) {
+        if (driverReady && anySeatRuleEnabled && !appliedSeatComfortThisTrip && r != null) {
             Float cabinC = r.number(Signal.TEMP_INSIDE);
             Float outC = r.number(Signal.TEMP_OUTSIDE);
             boolean passOcc = Boolean.TRUE.equals(r.bool(Signal.SEAT_PASSENGER));
@@ -739,6 +742,18 @@ public final class ReadyToDrive implements ScreenState.Listener, Telemetry.Liste
                 || massageEngine.currentVipSession() != null) {
             evaluateMassageNow();
         }
+    }
+
+    /**
+     * Pure helper preventing brief rear-door opens (empty driver seat, not in DRIVING ignition)
+     * from triggering drive-mode CAN writes or driver seat ventilation/heating.
+     * Falls back to {@code true} when seat sensor reading is unavailable ({@code null}).
+     */
+    static boolean isDriverReadyForAutomation(Boolean driverSeatOccupied, Integer ignitionCode) {
+        if (ignitionCode != null && ignitionCode == Signal.IGNITION_DRIVING) {
+            return true;
+        }
+        return driverSeatOccupied == null || Boolean.TRUE.equals(driverSeatOccupied);
     }
 
     private static String driveModeLabel(int modeCode) {

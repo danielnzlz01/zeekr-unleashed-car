@@ -8,6 +8,8 @@
 //!   - `POST /ota` — receive a new static ARM64 binary with `X-Sha256` verification, AArch64 ELF
 //!     check, `--version` pre-swap smoke test, atomic swap, and detached 10-second health
 //!     watchdog with automatic rollback to `/data/radxa-bt-hud.prev`.
+//!   - `POST /reboot` — cleanly flush disks (`sync`) and reboot the Radxa Zero 3W for remote
+//!     soft-hang recovery from OpenZeekr.
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -50,6 +52,7 @@ pub struct MgmtConfig {
     pub ota_status_path: PathBuf,
     pub min_ota_bytes: usize,
     pub max_ota_bytes: usize,
+    pub allow_reboot_exec: bool,
 }
 
 impl MgmtConfig {
@@ -346,6 +349,7 @@ fn handle_connection(
             write_plain_bytes(stream, 200, "OK", &bytes)
         }
         ("POST", "/ota") => handle_ota(stream, &mut reader, &headers, cfg, log_fn),
+        ("POST", "/reboot") => handle_reboot(stream, cfg, log_fn),
         _ => write_json(
             stream,
             404,
@@ -353,6 +357,38 @@ fn handle_connection(
             r#"{"ok":false,"error":"not found"}"#,
         ),
     }
+}
+
+fn handle_reboot(
+    stream: TcpStream,
+    cfg: &MgmtConfig,
+    log_fn: fn(&str),
+) -> io::Result<()> {
+    log_fn("HTTP mgmt: POST /reboot accepted -> syncing & rebooting board");
+    let res = write_json(stream, 200, "OK", r#"{"ok":true,"status":"rebooting"}"#);
+    if cfg.allow_reboot_exec {
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            let _ = Command::new("sync")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            let status = Command::new("/sbin/reboot")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            if status.is_err() {
+                let _ = Command::new("reboot")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        });
+    }
+    res
 }
 
 fn build_status_json(cfg: &MgmtConfig, m: &SharedMetrics) -> String {
@@ -964,6 +1000,7 @@ mod tests {
             ota_status_path: tmp.join("ota.status"),
             min_ota_bytes: 32,
             max_ota_bytes: 4096,
+            allow_reboot_exec: false,
         });
         let fake_sha = "a".repeat(64);
         let metrics = Arc::new(SharedMetrics::new(fake_sha.clone()));
@@ -973,7 +1010,7 @@ mod tests {
         let c2 = Arc::clone(&cfg);
         let m2 = Arc::clone(&metrics);
         let srv = thread::spawn(move || {
-            for incoming in listener.incoming().take(5) {
+            for incoming in listener.incoming().take(6) {
                 if let Ok(s) = incoming {
                     let _ = handle_connection(s, &c2, &m2, noop_log);
                 }
@@ -1021,6 +1058,14 @@ mod tests {
         let r5 = send_raw_http(addr, &req5);
         assert!(r5.starts_with("HTTP/1.1 400"));
         assert!(r5.contains("sha256 mismatch"));
+
+        // 6) Valid POST /reboot -> 200 JSON {"ok":true,"status":"rebooting"}
+        let r6 = send_raw_http(
+            addr,
+            b"POST /reboot HTTP/1.1\r\nHost: localhost\r\nX-Radxa-Key: test-secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        assert!(r6.starts_with("HTTP/1.1 200"));
+        assert!(r6.contains("\"status\":\"rebooting\""));
 
         let _ = srv.join();
         let _ = fs::remove_dir_all(&tmp);

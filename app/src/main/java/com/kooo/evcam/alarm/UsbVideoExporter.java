@@ -689,7 +689,20 @@ public final class UsbVideoExporter {
         if (dir == null || depth > 2 || out.size() >= MAX_SUMMARY_FOLDERS) return;
         File[] children = dir.listFiles();
         if (children == null) return;
-        java.util.Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        if (depth == 0) {
+            java.util.Arrays.sort(children, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        } else if (depth == 1) {
+            java.util.Arrays.sort(children, (a, b) -> b.getName().compareToIgnoreCase(a.getName()));
+        } else {
+            // Leaf event folders (e.g. DVR/APARK/2026-12-30_*): show folders that actually have
+            // video clips first, then newest-first by name so old empty directories never crowd out recent events.
+            java.util.Arrays.sort(children, (a, b) -> {
+                boolean aHasVid = hasAnySupportedVideo(a);
+                boolean bHasVid = hasAnySupportedVideo(b);
+                if (aHasVid != bHasVid) return aHasVid ? -1 : 1;
+                return b.getName().compareToIgnoreCase(a.getName());
+            });
+        }
         for (File c : children) {
             if (out.size() >= MAX_SUMMARY_FOLDERS) break;
             if (c == null || !c.isDirectory() || c.getName().startsWith(".")) continue;
@@ -701,6 +714,18 @@ public final class UsbVideoExporter {
                 collectSummaryDirs(c, rel, depth + 1, out);
             }
         }
+    }
+
+    private static boolean hasAnySupportedVideo(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        File[] files = dir.listFiles();
+        if (files == null) return false;
+        for (File f : files) {
+            if (f != null && f.isFile() && f.length() > 0L && isSupportedVideoExtension(f.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String relativePath(File root, File child) {

@@ -3283,6 +3283,7 @@ public final class SnapshotCommands implements Telemetry.Listener, ScreenState.L
             radxa.addProperty("codec", radxaCfg.getRadxaHudCodec());
             radxa.addProperty("bitrate_kbps", radxaCfg.getRadxaHudBitrateKbps());
             radxa.addProperty("bt_yield_active", com.kooo.evcam.hudnav.RadxaHudClient.isBtYieldActive());
+            radxa.addProperty("post_sentry_alert", com.kooo.evcam.hudnav.RadxaHudClient.isPostSentryBootSuspected());
             radxa.addProperty("status", com.kooo.evcam.hudnav.RadxaHudClient.getStatusSummary());
             radxa.addProperty("host", com.kooo.evcam.hudnav.RadxaHudClient.getConnectedHost());
             radxa.addProperty("scan", com.kooo.evcam.hudnav.RadxaHudClient.getScanDebug());

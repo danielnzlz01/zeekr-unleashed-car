@@ -74,6 +74,12 @@ public class TripChargeRecorderTest {
         TripChargeRecorder.StepOutcome out = eng.onParkOrSleep(1010L);
         assertNull(out.completedTrip);
 
+        // 130-second parking-lot repositioning of 0.0 km and 0% SoC change -> also discarded
+        eng.step(new TripChargeRecorder.Sample(1500L, "D", 5f, 100.0f, 53f, 260f, Signal.POWER_FLOW_DRIVE, 20f, 20f, false, ""));
+        eng.step(new TripChargeRecorder.Sample(1630L, "P", 0f, 100.0f, 53f, 260f, Signal.POWER_FLOW_IDLE, 20f, 20f, false, ""));
+        TripChargeRecorder.StepOutcome zeroKmOut = eng.onParkOrSleep(1640L);
+        assertNull(zeroKmOut.completedTrip);
+
         // Opening charge port without charging (0% gain) -> discarded
         eng.step(new TripChargeRecorder.Sample(2000L, "P", 0f, 100.05f, 50f, 250f, Signal.POWER_FLOW_IDLE, 20f, 20f, true, "Home"));
         assertTrue(eng.isInCharge());

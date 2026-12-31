@@ -114,6 +114,9 @@ public final class SentryAlerts implements Telemetry.Listener {
         Integer after = watch.reading();
         if (after != null && !after.equals(before)) {
             BlackBox.note("哨兵提醒：哨兵读数 " + (before == null ? "?" : before) + " → " + after);
+            if (after == SentryWatch.SENTRY_ARMED) {
+                com.kooo.evcam.hudnav.RadxaHudClient.notifySentryArmedWhileParked();
+            }
         }
         if (trigger == null) {
             return;

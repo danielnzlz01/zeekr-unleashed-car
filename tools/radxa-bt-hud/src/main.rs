@@ -49,7 +49,8 @@ use crate::video::{crop_and_scale_yuv420, AdaptiveJpegEncoder, H264Transcoder, H
 const DEFAULT_MAC: &str = "2C:F8:EC:6F:10:65";
 const DEFAULT_UUID: &str = "9f4c2a10-7b3e-4d5a-9c81-3e2f1a0b5c7f";
 const DEFAULT_SRC: &str = "127.0.0.1:12346";
-const IDLE_CLOSE_AFTER: Duration = Duration::from_secs(5);
+const IDLE_CLOSE_AFTER: Duration = Duration::from_secs(15);
+const INITIAL_CMD_GRACE: Duration = Duration::from_millis(300);
 const BT_RETRY_BACKOFF: Duration = Duration::from_secs(3);
 const H264_LAG_DROP_THRESHOLD_MS: u64 = 500;
 const ACTIVE_STATS_INTERVAL: Duration = Duration::from_secs(2);
@@ -313,6 +314,7 @@ fn main() {
             ota_status_path: PathBuf::from(DEFAULT_OTA_STATUS_PATH),
             min_ota_bytes: DEFAULT_MIN_OTA_BYTES,
             max_ota_bytes: DEFAULT_MAX_OTA_BYTES,
+            allow_reboot_exec: true,
         });
         let _http_handle = spawn_http_server(mgmt_cfg, Arc::clone(&metrics), log_msg);
     }
@@ -466,13 +468,13 @@ fn run_bt_session(fd: RawFd, mailbox: &Arc<SharedMailbox>, metrics: &SharedMetri
         })
         .expect("spawn cmd reader");
 
-    // Brief 120 ms grace wait for car's initial 5-byte CMD so we start in the user's chosen codec immediately
+    // Brief 300 ms grace wait for car's initial 5-byte CMD so we start in the user's chosen codec immediately
     let initial_cmd_seq = mailbox.cmd_seq.load(Ordering::Relaxed);
     {
         let guard = mailbox.latest.lock().unwrap();
         let _ = mailbox
             .cv
-            .wait_timeout(guard, Duration::from_millis(120))
+            .wait_timeout(guard, INITIAL_CMD_GRACE)
             .unwrap();
     }
 
@@ -480,7 +482,8 @@ fn run_bt_session(fd: RawFd, mailbox: &Arc<SharedMailbox>, metrics: &SharedMetri
     let mut last_cmd_seq = mailbox.cmd_seq.load(Ordering::Relaxed);
     if last_cmd_seq == initial_cmd_seq {
         log_msg(&format!(
-            "No initial CMD within 120ms -> defaulting to {} @ {} kbps",
+            "No initial CMD within {}ms -> defaulting to {} @ {} kbps",
+            INITIAL_CMD_GRACE.as_millis(),
             cur_cmd.mode.name(),
             cur_cmd.bitrate_kbps
         ));
@@ -496,6 +499,8 @@ fn run_bt_session(fd: RawFd, mailbox: &Arc<SharedMailbox>, metrics: &SharedMetri
     let mut prev_mode = cur_cmd.mode;
     let mut last_h264_encode = Instant::now() - Duration::from_secs(1);
     let h264_frame_interval = Duration::from_secs_f32(1.0 / H264_TARGET_FPS);
+    // Grace window after leaving ControlMode::Pause so long BT yields never trigger an immediate idle close
+    let mut resume_idle_grace_until: Option<Instant> = None;
 
     // Telemetry window (15 s log, 2 s RXFD stats packet)
     let mut win_bytes: u64 = 0;
@@ -507,7 +512,11 @@ fn run_bt_session(fd: RawFd, mailbox: &Arc<SharedMailbox>, metrics: &SharedMetri
 
     let abort_check = || session_closed.load(Ordering::Relaxed);
 
-    while !session_closed.load(Ordering::Relaxed) && mailbox.is_stream_active() {
+    while !session_closed.load(Ordering::Relaxed)
+        && (cur_cmd.mode == ControlMode::Pause
+            || mailbox.is_stream_active()
+            || resume_idle_grace_until.map_or(false, |until| Instant::now() < until))
+    {
         // React immediately to any live CMD update (codec toggle, bitrate slider, or PAUSE/RESUME)
         let cmd_seq = mailbox.cmd_seq.load(Ordering::Relaxed);
         if cmd_seq != last_cmd_seq {
@@ -521,6 +530,9 @@ fn run_bt_session(fd: RawFd, mailbox: &Arc<SharedMailbox>, metrics: &SharedMetri
             }
             if next_cmd.mode != cur_cmd.mode {
                 bucket.reset(Instant::now());
+                if cur_cmd.mode == ControlMode::Pause && next_cmd.mode != ControlMode::Pause {
+                    resume_idle_grace_until = Some(Instant::now() + IDLE_CLOSE_AFTER);
+                }
                 if next_cmd.mode == ControlMode::H264 {
                     // Force fresh SPS+PPS + IDR immediately on switch into H.264 (<0.5 s)
                     match h264_enc {

@@ -993,7 +993,11 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
             float distKm = (tripStartOdo != null && tripLastOdo != null && tripLastOdo >= tripStartOdo)
                     ? (tripLastOdo - tripStartOdo)
                     : 0f;
-            if (distKm < MIN_TRIP_DIST_KM && durationSec < MIN_TRIP_DURATION_SEC) {
+            int socDelta = (tripStartSoc != null && tripLastSoc != null)
+                    ? Math.abs(Math.round(tripStartSoc) - Math.round(tripLastSoc))
+                    : 0;
+            if ((distKm < MIN_TRIP_DIST_KM && durationSec < MIN_TRIP_DURATION_SEC)
+                    || (distKm < 0.1f && socDelta == 0)) {
                 return null;
             }
             float avgSpd = durationSec > 0L ? (distKm / (durationSec / 3600f)) : 0f;

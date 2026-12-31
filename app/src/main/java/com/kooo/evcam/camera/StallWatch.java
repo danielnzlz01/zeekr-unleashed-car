@@ -56,6 +56,7 @@ public final class StallWatch {
     private static final long TICK_IDLE_MS = 2000L;
     private static final long HEALTH_INTERVAL_MS = 60_000L;
     private static final long SLOW_OP_MS = 300L;
+    private static final long SLOW_SYNC_MS = 1_500L;
     private static final long LOOPER_LOG_GAP_MS = 30_000L;
     private static final long TROUBLE_LOG_GAP_MS = 5_000L;
     private static final long LOOPER_SHOW_WAIT_MS = 100L;
@@ -230,7 +231,8 @@ public final class StallWatch {
     public static void noteOp(Heartbeat beat, String cameraId, String op, long startMs) {
         long took = now() - startMs;
         beat.noteOp(op, took);
-        if (took >= SLOW_OP_MS) {
+        long threshold = "sync".equals(op) ? SLOW_SYNC_MS : SLOW_OP_MS;
+        if (took >= threshold) {
             AppLog.w(TAG, "slow " + op + " on camera " + cameraId + ": " + took + "ms");
         }
     }

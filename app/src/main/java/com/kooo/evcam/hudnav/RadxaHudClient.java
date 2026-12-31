@@ -94,6 +94,8 @@ public final class RadxaHudClient implements ScreenState.Listener {
 
     private static final long PREAMBLE_TIMEOUT_MS = 5_000L;
     private static final long IDLE_WATCHDOG_MS = 10_000L;
+    /** Grace window after waking from an armed Sentry park before suspecting a Radxa USB brownout hang. */
+    static final long POST_SENTRY_BOOT_WATCHDOG_MS = 75_000L;
 
     /**
      * Release debounce on {@link #endBtYield()}: multi-chunk transfers ({@code diag_json},
@@ -146,6 +148,10 @@ public final class RadxaHudClient implements ScreenState.Listener {
     private volatile long lastDataAtMs;
     private volatile int desiredCodecMode = CMD_MODE_JPEG;
     private volatile int desiredBitrateKbps = AppConfig.RADXA_HUD_BITRATE_DEFAULT_KBPS;
+    private volatile boolean armedSentryDuringDark;
+    private volatile boolean postSentryBootSuspected;
+    private volatile long wokeFromSentryAtMs;
+    private ScheduledFuture<?> postSentryGuard;
 
     private RadxaHudClient(Context appCtx) {
         this.appCtx = appCtx.getApplicationContext();
@@ -249,6 +255,21 @@ public final class RadxaHudClient implements ScreenState.Listener {
     public static String getScanDebug() {
         RadxaHudClient c = instance;
         return c != null ? c.diagDetail : "";
+    }
+
+    /**
+     * Records that Sentry Mode entered ARMED while parked (when Zeekr 7X's +105s cabin power-rail
+     * switchover occurs), enabling a 75s post-wake boot watchdog on next screen-on.
+     */
+    public static void notifySentryArmedWhileParked() {
+        RadxaHudClient c = instance;
+        if (c == null) return;
+        c.armedSentryDuringDark = true;
+    }
+
+    public static boolean isPostSentryBootSuspected() {
+        RadxaHudClient c = instance;
+        return c != null && c.postSentryBootSuspected;
     }
 
     // ------------------------------------------------------------------ Pure Protocol & Yield Helpers
@@ -442,12 +463,56 @@ public final class RadxaHudClient implements ScreenState.Listener {
     public void onScreenOn() {
         if (new AppConfig(appCtx).isRadxaHudEnabled()) {
             startListening();
+            schedulePostSentryWatchdogIfNeeded();
         }
     }
 
     @Override
     public void onScreenOff() {
+        cancelPostSentryWatchdog(false);
         stopListening("Screen off", "bt=screen_off");
+    }
+
+    private void schedulePostSentryWatchdogIfNeeded() {
+        if (!armedSentryDuringDark) {
+            return;
+        }
+        synchronized (LOCK) {
+            if (postSentryGuard != null) {
+                postSentryGuard.cancel(false);
+            }
+            postSentryBootSuspected = false;
+            wokeFromSentryAtMs = SystemClock.elapsedRealtime();
+            final long wakeAt = wokeFromSentryAtMs;
+            postSentryGuard = WATCHDOG.schedule(() -> {
+                if (!running || ScreenState.dark() || !armedSentryDuringDark || activeSocket != null) {
+                    return;
+                }
+                if (wokeFromSentryAtMs != wakeAt) {
+                    return;
+                }
+                postSentryBootSuspected = true;
+                long elapsedSec = Math.max(1L, (SystemClock.elapsedRealtime() - wakeAt) / 1000L);
+                statusSummary = "Radxa offline after Sentry (replug USB?)";
+                BlackBox.note("Radxa BT HUD: no connection " + elapsedSec
+                        + "s after waking from armed Sentry — Radxa may have brownout-hung (replug USB)");
+                com.kooo.evcam.alarm.CarBtBridgeServer.broadcastEvent("radxa_boot_suspect", elapsedSec);
+            }, POST_SENTRY_BOOT_WATCHDOG_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void cancelPostSentryWatchdog(boolean clearArmedFlag) {
+        synchronized (LOCK) {
+            if (postSentryGuard != null) {
+                postSentryGuard.cancel(false);
+                postSentryGuard = null;
+            }
+            postSentryBootSuspected = false;
+            wokeFromSentryAtMs = 0L;
+            if (clearArmedFlag) {
+                armedSentryDuringDark = false;
+            }
+        }
     }
 
     private void onBtYieldStateChanged(boolean paused) {
@@ -650,6 +715,7 @@ public final class RadxaHudClient implements ScreenState.Listener {
             }
             activeProto = proto;
             lastDataAtMs = SystemClock.elapsedRealtime();
+            cancelPostSentryWatchdog(true);
 
             statusSummary = "Connected (" + peer + ") · waiting for Waze";
             diagDetail = "bt=connected proto=RXFD peer=" + peer;

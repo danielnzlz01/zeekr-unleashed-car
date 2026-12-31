@@ -179,4 +179,17 @@ public class ReadyToDriveTest {
                         CarConfigStore.SEAT_DRIVER | CarConfigStore.SEAT_PASSENGER,
                         CarConfigStore.DEFAULT_SEAT_VENT_SEATS));
     }
+
+    @Test
+    public void driverSeatPresenceGateSkipsBriefRearDoorOpens() {
+        // Rear door opened while parked (driver seat empty, ign ON) -> skip drive mode & seat comfort
+        assertFalse(ReadyToDrive.isDriverReadyForAutomation(Boolean.FALSE, Signal.IGNITION_ON));
+        assertFalse(ReadyToDrive.isDriverReadyForAutomation(Boolean.FALSE, Signal.IGNITION_ACC));
+        // Driver sits down -> ready
+        assertTrue(ReadyToDrive.isDriverReadyForAutomation(Boolean.TRUE, Signal.IGNITION_ON));
+        // Driving ignition overrides even if seat sensor flickers
+        assertTrue(ReadyToDrive.isDriverReadyForAutomation(Boolean.FALSE, Signal.IGNITION_DRIVING));
+        // Unknown seat sensor falls back to ready
+        assertTrue(ReadyToDrive.isDriverReadyForAutomation(null, Signal.IGNITION_ON));
+    }
 }
