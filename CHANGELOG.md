@@ -11,6 +11,11 @@ commit message, not here.
 
 Nothing yet.
 
+## [4.28.0.1-alpha] - 2026-12-31
+
+- **Upstream sync (`dts88/zeekr-shortcut-car` `v4.27.0-alpha` & `v4.28.0-alpha`):** added Snow drive mode to floating/smart buttons and Places & Automation, added New Zealand speed-limit notice, removed experimental tags from the info bar and Vehicle status, limited exterior volume to 0 / +3 dB (+3 dB default), and bundled upstream AI license notices.
+- **Sync CI hardening (`sync-upstream.yml`):** explicitly target the fork repository (`-R "${GITHUB_REPOSITORY}"`) for conflict/failure tracking issues, handle disabled fork Issues gracefully, and always write merge-conflict / verification diagnostics to `$GITHUB_STEP_SUMMARY`.
+
 ## [4.26.1.1-alpha] - 2026-12-29
 
 - **Upstream sync (`dts88/zeekr-shortcut-car` `v4.26.0-alpha` / `v4.26.1-beta`):** merged native **Parking comfort** (`SETTING_FUNC_PARK_COMFORT_MODE_TIMER`) as a floating/smart button action and Places & Automation setting (with share code support).
@@ -213,6 +218,8 @@ Nothing yet.
 - Fork releases & CI: switched fork tags to 4-part `vX.Y.Z.N-alpha` versioning and git-ancestry upstream sync detection so upstream releases are never skipped when fork hotfixes increment the 4th segment.
 
 ## [4.26.1-beta] - 2026-12-29
+
+**Do not update App Lab to 1.0.0.26 or later: you would lose the ability to sideload apps.**
 
 **New since 4.13.9-beta**
 

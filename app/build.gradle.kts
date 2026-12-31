@@ -2,6 +2,19 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+val licenseNoticeDir = layout.buildDirectory.dir("generated/licenseNotice")
+
+val licenseNotice = tasks.register<Copy>("licenseNotice") {
+    from(rootProject.layout.projectDirectory) {
+        include("AGENTS.md", "CLAUDE.md", "GEMINI.md")
+    }
+    into(licenseNoticeDir)
+}
+
+tasks.named("preBuild") {
+    dependsOn(licenseNotice)
+}
+
 android {
     namespace = "com.kooo.evcam"
     compileSdk = 36
@@ -27,8 +40,8 @@ android {
         applicationId = "com.zeekrunleashed.car"
         minSdk = 28
         targetSdk = 36
-        versionCode = 460
-        versionName = "4.26.1.1-alpha"
+        versionCode = 461
+        versionName = "4.28.0.1-alpha"
     }
 
     buildTypes {
@@ -45,6 +58,12 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.directories.add(licenseNoticeDir.get().asFile.path)
+        }
     }
 
 }
