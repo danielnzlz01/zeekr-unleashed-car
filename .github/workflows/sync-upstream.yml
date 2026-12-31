@@ -186,8 +186,7 @@ jobs:
             RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             UPSTREAM_URL="https://github.com/dts88/zeekr-shortcut-car/releases/tag/${UPSTREAM_TAG}"
             TITLE="Upstream Zeekr Shortcut ${UPSTREAM_TAG} has merge conflicts"
-            if ! gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq 'length' | grep -qx '[1-9][0-9]*'; then
-              BODY=$(cat <<EOF
+            BODY=$(cat <<EOF
           Automatic sync detected new upstream release **${UPSTREAM_TAG}** (${UPSTREAM_URL}), but merging cleanly into \`main\` hit code conflicts in:
 
           \`\`\`
@@ -198,10 +197,23 @@ jobs:
 
           Workflow run: ${RUN_URL}
           EOF
-              )
-              gh issue create --title "${TITLE}" --body "${BODY}"
+            )
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### ${TITLE}"
+                echo ""
+                echo "${BODY}"
+              } >> "${GITHUB_STEP_SUMMARY}"
             fi
-            echo "::warning::Merge conflicts detected for ${UPSTREAM_TAG}; opened tracking issue and skipped release."
+            if ISSUES_COUNT=$(gh issue list -R "${GITHUB_REPOSITORY}" --state open --search "\"${TITLE}\" in:title" --json number --jq 'length' 2>/dev/null); then
+              if ! echo "${ISSUES_COUNT}" | grep -qx '[1-9][0-9]*'; then
+                gh issue create -R "${GITHUB_REPOSITORY}" --title "${TITLE}" --body "${BODY}" || \
+                  echo "::notice::Could not create tracking issue in ${GITHUB_REPOSITORY} (Issues may be disabled on this fork); see Job Summary."
+              fi
+            else
+              echo "::notice::Issues are disabled or inaccessible on ${GITHUB_REPOSITORY}; conflict details written to Job Summary."
+            fi
+            echo "::warning::Merge conflicts detected for ${UPSTREAM_TAG}; skipped automatic release."
             exit 0
           fi
 
@@ -291,16 +303,28 @@ jobs:
             RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             UPSTREAM_URL="https://github.com/dts88/zeekr-shortcut-car/releases/tag/${UPSTREAM_TAG}"
             TITLE="Upstream Zeekr Shortcut ${UPSTREAM_TAG} failed verification after merge"
-            if ! gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq 'length' | grep -qx '[1-9][0-9]*'; then
-              BODY=$(cat <<EOF
+            BODY=$(cat <<EOF
           Automatic sync merged upstream **${UPSTREAM_TAG}** (${UPSTREAM_URL}) cleanly without git conflicts, but \`./gradlew :app:testDebugUnitTest assembleRelease\` failed.
 
           \`main\` was left untouched (nothing was pushed). Check the workflow logs, adapt the fork locally on a PR branch, and release \`${FORK_TAG}\`.
 
           Workflow run: ${RUN_URL}
           EOF
-              )
-              gh issue create --title "${TITLE}" --body "${BODY}"
+            )
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### ${TITLE}"
+                echo ""
+                echo "${BODY}"
+              } >> "${GITHUB_STEP_SUMMARY}"
+            fi
+            if ISSUES_COUNT=$(gh issue list -R "${GITHUB_REPOSITORY}" --state open --search "\"${TITLE}\" in:title" --json number --jq 'length' 2>/dev/null); then
+              if ! echo "${ISSUES_COUNT}" | grep -qx '[1-9][0-9]*'; then
+                gh issue create -R "${GITHUB_REPOSITORY}" --title "${TITLE}" --body "${BODY}" || \
+                  echo "::notice::Could not create tracking issue in ${GITHUB_REPOSITORY} (Issues may be disabled on this fork); see Job Summary."
+              fi
+            else
+              echo "::notice::Issues are disabled or inaccessible on ${GITHUB_REPOSITORY}; failure details written to Job Summary."
             fi
             echo "::warning::Post-merge verification failed for ${UPSTREAM_TAG}; main was NOT pushed."
           fi
