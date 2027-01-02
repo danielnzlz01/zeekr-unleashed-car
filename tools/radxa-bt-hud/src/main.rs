@@ -315,6 +315,7 @@ fn main() {
             min_ota_bytes: DEFAULT_MIN_OTA_BYTES,
             max_ota_bytes: DEFAULT_MAX_OTA_BYTES,
             allow_reboot_exec: true,
+            target_mac: cfg.mac.clone(),
         });
         let _http_handle = spawn_http_server(mgmt_cfg, Arc::clone(&metrics), log_msg);
     }

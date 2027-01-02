@@ -37,6 +37,8 @@ pub const DEFAULT_MIN_OTA_BYTES: usize = 512 * 1024;
 pub const DEFAULT_MAX_OTA_BYTES: usize = 12 * 1024 * 1024;
 pub const MAX_LOG_TAIL_BYTES: usize = 512 * 1024;
 pub const DEFAULT_LOG_TAIL_BYTES: usize = 200 * 1024;
+pub const MAX_EXEC_CMD_BYTES: usize = 8 * 1024;
+pub const MAX_EXEC_OUTPUT_BYTES: usize = 32 * 1024;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GIT_SHA: &str = env!("RADXA_GIT_SHA");
@@ -53,6 +55,7 @@ pub struct MgmtConfig {
     pub min_ota_bytes: usize,
     pub max_ota_bytes: usize,
     pub allow_reboot_exec: bool,
+    pub target_mac: String,
 }
 
 impl MgmtConfig {
@@ -351,12 +354,365 @@ fn handle_connection(
         ("POST", "/ota") => handle_ota(stream, &mut reader, &headers, cfg, log_fn),
         ("POST", "/reboot") => handle_reboot(stream, cfg, log_fn),
         ("POST", "/usb-reset") => handle_usb_reset(stream, cfg, log_fn),
+        ("POST", "/bt-repair") => handle_bt_repair(stream, query, cfg, log_fn),
+        ("POST", "/exec") => handle_exec(stream, &mut reader, &headers, query, cfg, log_fn),
         _ => write_json(
             stream,
             404,
             "Not Found",
             r#"{"ok":false,"error":"not found"}"#,
         ),
+    }
+}
+
+/// Validates a canonical `AA:BB:CC:DD:EE:FF` Bluetooth MAC string.
+pub fn is_valid_bt_mac(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 17 {
+        return false;
+    }
+    for (idx, &ch) in b.iter().enumerate() {
+        if idx % 3 == 2 {
+            if ch != b':' {
+                return false;
+            }
+        } else if !ch.is_ascii_hexdigit() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Reads the active Radxa Bluetooth controller MAC from `/sys/class/bluetooth/hci0/address`.
+fn read_local_bt_mac() -> String {
+    for path in [
+        "/sys/class/bluetooth/hci0/address",
+        "/sys/class/bluetooth/hci1/address",
+    ] {
+        if let Ok(raw) = fs::read_to_string(path) {
+            let trimmed = raw.trim().to_ascii_uppercase();
+            if is_valid_bt_mac(&trimmed) {
+                return trimmed;
+            }
+        }
+    }
+    String::new()
+}
+
+/// Strips ANSI CSI escape sequences (such as `bluetoothctl` prompt color codes) and carriage returns.
+pub fn strip_ansi_codes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                while let Some(nc) = chars.next() {
+                    if ('@'..='~').contains(&nc) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if c == '\r' || c == '\x01' || c == '\x02' {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Runs `/bin/sh -c <cmd_str>` with a hard wall-clock timeout and capped stdout+stderr capture.
+pub fn run_shell_with_timeout(
+    cmd_str: &str,
+    timeout: Duration,
+    max_bytes: usize,
+) -> Result<(i32, bool, String), String> {
+    let mut child = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(cmd_str)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn /bin/sh failed: {}", e))?;
+
+    let cap = max_bytes.max(1024) as u64;
+    let out_handle = child.stdout.take().map(|mut pipe| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = (&mut pipe).take(cap + 1).read_to_end(&mut buf);
+            buf
+        })
+    });
+    let err_handle = child.stderr.take().map(|mut pipe| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = (&mut pipe).take(cap + 1).read_to_end(&mut buf);
+            buf
+        })
+    });
+
+    let start = Instant::now();
+    let mut timed_out = false;
+    let exit_code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code().unwrap_or(-1),
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    timed_out = true;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break -1;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                break -1;
+            }
+        }
+    };
+
+    let mut combined = out_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr_bytes = err_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    if !stderr_bytes.is_empty() {
+        if !combined.is_empty() && !combined.ends_with(b"\n") {
+            combined.push(b'\n');
+        }
+        combined.extend_from_slice(&stderr_bytes);
+    }
+
+    let truncated = combined.len() > max_bytes;
+    if truncated {
+        combined.truncate(max_bytes);
+    }
+    let mut text = strip_ansi_codes(&String::from_utf8_lossy(&combined));
+    if truncated {
+        text.push_str("\n...[truncated]");
+    }
+    Ok((exit_code, timed_out, text))
+}
+
+fn handle_bt_repair(
+    stream: TcpStream,
+    query: &str,
+    cfg: &MgmtConfig,
+    log_fn: fn(&str),
+) -> io::Result<()> {
+    let target = parse_query_str(query, "mac")
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| cfg.target_mac.to_ascii_uppercase());
+    if !is_valid_bt_mac(&target) {
+        return write_json(
+            stream,
+            400,
+            "Bad Request",
+            r#"{"ok":false,"error":"invalid Bluetooth MAC"}"#,
+        );
+    }
+
+    log_fn(&format!(
+        "HTTP mgmt: POST /bt-repair accepted (target={})",
+        target
+    ));
+
+    if !cfg.allow_reboot_exec {
+        let body = format!(
+            r#"{{"ok":true,"status":"bt_repaired","controller_mac":"00:00:00:00:00:00","target_mac":"{}","paired":true,"output":"simulated bt-repair"}}"#,
+            json_escape(&target)
+        );
+        return write_json(stream, 200, "OK", &body);
+    }
+
+    let controller_mac = read_local_bt_mac();
+    let mut log_lines: Vec<String> = Vec::new();
+    if !controller_mac.is_empty() {
+        log_lines.push(format!("Active Radxa BT controller: {}", controller_mac));
+        if let Ok(entries) = fs::read_dir("/var/lib/bluetooth") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_ascii_uppercase();
+                if is_valid_bt_mac(&name) && name != controller_mac {
+                    match fs::remove_dir_all(entry.path()) {
+                        Ok(()) => {
+                            let msg = format!("Removed stale old-board BlueZ folder: {}", name);
+                            log_fn(&msg);
+                            log_lines.push(msg);
+                        }
+                        Err(e) => {
+                            log_lines.push(format!("Warn: could not remove {}: {}", name, e));
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        log_lines.push("Warn: could not read /sys/class/bluetooth/hci0/address".to_string());
+    }
+
+    // Target MAC is already validated strictly against AA:BB:CC:DD:EE:FF.
+    let script = format!(
+        "TARGET='{target}'\n\
+         bluetoothctl power on >/dev/null 2>&1 || true\n\
+         bluetoothctl remove \"$TARGET\" >/dev/null 2>&1 || true\n\
+         (\n\
+           echo 'power on'\n\
+           echo 'agent NoInputNoOutput'\n\
+           echo 'default-agent'\n\
+           echo 'scan on'\n\
+           sleep 6\n\
+           echo 'scan off'\n\
+           echo \"pair $TARGET\"\n\
+           sleep 10\n\
+           echo \"trust $TARGET\"\n\
+           sleep 1\n\
+           echo \"info $TARGET\"\n\
+           echo 'quit'\n\
+         ) | bluetoothctl 2>&1\n\
+         sync\n",
+        target = target
+    );
+
+    let (exit_code, timed_out, cmd_out) =
+        match run_shell_with_timeout(&script, Duration::from_secs(26), 16 * 1024) {
+            Ok(v) => v,
+            Err(e) => {
+                let body = format!(r#"{{"ok":false,"error":"{}"}}"#, json_escape(&e));
+                return write_json(stream, 500, "Internal Server Error", &body);
+            }
+        };
+
+    // Keep only the informative lines from bluetoothctl output (filter noisy RSSI/scan spam)
+    for line in cmd_out.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.contains("RSSI:") || trimmed.contains("ManufacturerData") || trimmed.contains("ServiceData") {
+            continue;
+        }
+        if trimmed.starts_with("[NEW] Device ") && !trimmed.contains(&target) {
+            continue;
+        }
+        if trimmed.starts_with("[CHG] Device ") && !trimmed.contains(&target) {
+            continue;
+        }
+        if trimmed.starts_with("[DEL] Device ") && !trimmed.contains(&target) {
+            continue;
+        }
+        log_lines.push(trimmed.to_string());
+    }
+
+    let paired = cmd_out.contains("Paired: yes") || cmd_out.contains("Pairing successful");
+    let output = log_lines.join("\n");
+    log_fn(&format!(
+        "HTTP mgmt: POST /bt-repair finished (paired={}, exit={}, timed_out={})",
+        paired, exit_code, timed_out
+    ));
+
+    let body = format!(
+        r#"{{"ok":true,"status":"bt_repaired","controller_mac":"{}","target_mac":"{}","paired":{},"exit_code":{},"timed_out":{},"output":"{}"}}"#,
+        json_escape(&controller_mac),
+        json_escape(&target),
+        paired,
+        exit_code,
+        timed_out,
+        json_escape(&output)
+    );
+    write_json(stream, 200, "OK", &body)
+}
+
+fn handle_exec(
+    stream: TcpStream,
+    reader: &mut BufReader<TcpStream>,
+    headers: &HashMap<String, String>,
+    query: &str,
+    cfg: &MgmtConfig,
+    log_fn: fn(&str),
+) -> io::Result<()> {
+    let content_len: usize = match headers.get("content-length").and_then(|s| s.parse().ok()) {
+        Some(n) if n > 0 && n <= MAX_EXEC_CMD_BYTES => n,
+        Some(0) | None => {
+            return write_json(
+                stream,
+                400,
+                "Bad Request",
+                r#"{"ok":false,"error":"empty command body"}"#,
+            );
+        }
+        Some(_) => {
+            return write_json(
+                stream,
+                413,
+                "Payload Too Large",
+                r#"{"ok":false,"error":"command too large"}"#,
+            );
+        }
+    };
+
+    let mut raw_body = vec![0u8; content_len];
+    if let Err(e) = reader.read_exact(&mut raw_body) {
+        let body = format!(
+            r#"{{"ok":false,"error":"read command failed: {}"}}"#,
+            json_escape(&e.to_string())
+        );
+        return write_json(stream, 400, "Bad Request", &body);
+    }
+
+    let cmd_str = String::from_utf8_lossy(&raw_body).trim().to_string();
+    if cmd_str.is_empty() {
+        return write_json(
+            stream,
+            400,
+            "Bad Request",
+            r#"{"ok":false,"error":"empty command"}"#,
+        );
+    }
+
+    let timeout_sec = parse_query_usize(query, "timeout")
+        .unwrap_or(20)
+        .clamp(1, 30);
+
+    let first_line = cmd_str.lines().next().unwrap_or("");
+    log_fn(&format!(
+        "HTTP mgmt: POST /exec ({} B, timeout={}s): {}",
+        cmd_str.len(),
+        timeout_sec,
+        &first_line[..first_line.len().min(80)]
+    ));
+
+    if !cfg.allow_reboot_exec {
+        let body = format!(
+            r#"{{"ok":true,"exit_code":0,"timed_out":false,"output":"simulated: {}"}}"#,
+            json_escape(&cmd_str)
+        );
+        return write_json(stream, 200, "OK", &body);
+    }
+
+    match run_shell_with_timeout(
+        &cmd_str,
+        Duration::from_secs(timeout_sec as u64),
+        MAX_EXEC_OUTPUT_BYTES,
+    ) {
+        Ok((exit_code, timed_out, output)) => {
+            let body = format!(
+                r#"{{"ok":true,"exit_code":{},"timed_out":{},"output":"{}"}}"#,
+                exit_code,
+                timed_out,
+                json_escape(&output)
+            );
+            write_json(stream, 200, "OK", &body)
+        }
+        Err(e) => {
+            let body = format!(r#"{{"ok":false,"error":"{}"}}"#, json_escape(&e));
+            write_json(stream, 500, "Internal Server Error", &body)
+        }
     }
 }
 
@@ -801,10 +1157,14 @@ fi
 }
 
 fn parse_query_usize(query: &str, key: &str) -> Option<usize> {
+    parse_query_str(query, key).and_then(|v| v.parse::<usize>().ok())
+}
+
+fn parse_query_str<'a>(query: &'a str, key: &str) -> Option<&'a str> {
     for pair in query.split('&') {
         if let Some((k, v)) = pair.split_once('=') {
             if k == key {
-                return v.parse::<usize>().ok();
+                return Some(v);
             }
         }
     }
@@ -1102,6 +1462,7 @@ mod tests {
             min_ota_bytes: 32,
             max_ota_bytes: 4096,
             allow_reboot_exec: false,
+            target_mac: "2C:F8:EC:6F:10:65".to_string(),
         });
         let fake_sha = "a".repeat(64);
         let metrics = Arc::new(SharedMetrics::new(fake_sha.clone()));
@@ -1111,7 +1472,7 @@ mod tests {
         let c2 = Arc::clone(&cfg);
         let m2 = Arc::clone(&metrics);
         let srv = thread::spawn(move || {
-            for incoming in listener.incoming().take(7) {
+            for incoming in listener.incoming().take(10) {
                 if let Ok(s) = incoming {
                     let _ = handle_connection(s, &c2, &m2, noop_log);
                 }
@@ -1177,7 +1538,57 @@ mod tests {
         assert!(r7.starts_with("HTTP/1.1 200"));
         assert!(r7.contains("\"status\":\"resetting_usb\""));
 
+        // 8) Valid POST /bt-repair -> 200 JSON {"ok":true,"status":"bt_repaired",...}
+        let r8 = send_raw_http(
+            addr,
+            b"POST /bt-repair HTTP/1.1\r\nHost: localhost\r\nX-Radxa-Key: test-secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        assert!(r8.starts_with("HTTP/1.1 200"));
+        assert!(r8.contains("\"status\":\"bt_repaired\""));
+        assert!(r8.contains("2C:F8:EC:6F:10:65"));
+
+        // 9) Empty POST /exec -> 400
+        let r9 = send_raw_http(
+            addr,
+            b"POST /exec HTTP/1.1\r\nHost: localhost\r\nX-Radxa-Key: test-secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        assert!(r9.starts_with("HTTP/1.1 400"));
+
+        // 10) Valid POST /exec -> 200 simulated output
+        let cmd_body = b"bluetoothctl devices";
+        let mut req10 = format!(
+            "POST /exec?timeout=10 HTTP/1.1\r\nHost: localhost\r\nX-Radxa-Key: test-secret\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            cmd_body.len()
+        )
+        .into_bytes();
+        req10.extend_from_slice(cmd_body);
+        let r10 = send_raw_http(addr, &req10);
+        assert!(r10.starts_with("HTTP/1.1 200"));
+        assert!(r10.contains("simulated: bluetoothctl devices"));
+
         let _ = srv.join();
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn shell_exec_ansi_strip_and_mac_validation_work() {
+        assert!(is_valid_bt_mac("2C:F8:EC:6F:10:65"));
+        assert!(!is_valid_bt_mac("2C:F8:EC:6F:10:65; rm -rf /"));
+        assert!(!is_valid_bt_mac("not-a-mac"));
+
+        assert_eq!(
+            strip_ansi_codes("\x1b[0;94m[bluetooth]\x1b[0m# Paired: yes\r\n"),
+            "[bluetooth]# Paired: yes\n"
+        );
+
+        let (code, timed_out, out) =
+            run_shell_with_timeout("echo ok-radxa", Duration::from_secs(5), 4096).unwrap();
+        assert_eq!(code, 0);
+        assert!(!timed_out);
+        assert_eq!(out.trim(), "ok-radxa");
+
+        let (_code2, timed_out2, _out2) =
+            run_shell_with_timeout("sleep 5", Duration::from_millis(250), 4096).unwrap();
+        assert!(timed_out2);
     }
 }
