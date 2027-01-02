@@ -350,6 +350,7 @@ fn handle_connection(
         }
         ("POST", "/ota") => handle_ota(stream, &mut reader, &headers, cfg, log_fn),
         ("POST", "/reboot") => handle_reboot(stream, cfg, log_fn),
+        ("POST", "/usb-reset") => handle_usb_reset(stream, cfg, log_fn),
         _ => write_json(
             stream,
             404,
@@ -357,6 +358,104 @@ fn handle_connection(
             r#"{"ok":false,"error":"not found"}"#,
         ),
     }
+}
+
+/// Reads the current Linux USB Device Controller state from `/sys/class/udc/*/state`
+/// (e.g. `"configured"`, `"not attached"`, `"suspended"`). Returns `""` if unavailable.
+pub fn read_usb_udc_state() -> String {
+    let Ok(entries) = fs::read_dir("/sys/class/udc") else {
+        return String::new();
+    };
+    for entry in entries.flatten() {
+        let state_path = entry.path().join("state");
+        if let Ok(raw) = fs::read_to_string(&state_path) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+/// Performs a soft USB gadget disconnect/reconnect by unbinding and rebinding the active
+/// configfs UDC (`/sys/kernel/config/usb_gadget/*/UDC`), falling back to restarting the
+/// `aa-proxy-rs` init script if no active configfs UDC is found.
+pub fn trigger_usb_gadget_rebind(log_fn: fn(&str)) -> Result<String, String> {
+    if let Ok(gadgets) = fs::read_dir("/sys/kernel/config/usb_gadget") {
+        for entry in gadgets.flatten() {
+            let udc_path = entry.path().join("UDC");
+            let Ok(raw_udc) = fs::read_to_string(&udc_path) else {
+                continue;
+            };
+            let udc_name = raw_udc.trim().to_string();
+            if udc_name.is_empty() {
+                continue;
+            }
+            log_fn(&format!(
+                "USB soft-replug: unbinding gadget {:?} from UDC '{}'",
+                entry.file_name(),
+                udc_name
+            ));
+            if let Err(e) = fs::write(&udc_path, "\n") {
+                log_fn(&format!("USB soft-replug unbind failed: {}", e));
+                continue;
+            }
+            thread::sleep(Duration::from_millis(1200));
+            if let Err(e) = fs::write(&udc_path, format!("{}\n", udc_name)) {
+                log_fn(&format!("USB soft-replug rebind failed: {}", e));
+                return Err(format!("rebind failed: {}", e));
+            }
+            log_fn(&format!(
+                "USB soft-replug: rebound gadget {:?} to UDC '{}' (state={})",
+                entry.file_name(),
+                udc_name,
+                read_usb_udc_state()
+            ));
+            return Ok(format!("rebound:{}", udc_name));
+        }
+    }
+
+    if let Ok(init_entries) = fs::read_dir("/etc/init.d") {
+        for entry in init_entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.contains("aa-proxy") || name.contains("aaproxy") {
+                let path = entry.path();
+                log_fn(&format!("USB soft-replug: restarting init script {:?}", path));
+                let status = Command::new(&path)
+                    .arg("restart")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+                match status {
+                    Ok(st) if st.success() => return Ok(format!("restarted:{}", name)),
+                    Ok(st) => return Err(format!("{} restart exited {}", name, st)),
+                    Err(e) => return Err(format!("{} restart failed: {}", name, e)),
+                }
+            }
+        }
+    }
+
+    Err("no active usb gadget UDC or aa-proxy init script found".to_string())
+}
+
+fn handle_usb_reset(
+    stream: TcpStream,
+    cfg: &MgmtConfig,
+    log_fn: fn(&str),
+) -> io::Result<()> {
+    log_fn("HTTP mgmt: POST /usb-reset accepted -> soft-replugging USB gadget");
+    let res = write_json(stream, 200, "OK", r#"{"ok":true,"status":"resetting_usb"}"#);
+    if cfg.allow_reboot_exec {
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(150));
+            if let Err(err) = trigger_usb_gadget_rebind(log_fn) {
+                log_fn(&format!("HTTP mgmt: USB reset failed: {}", err));
+            }
+        });
+    }
+    res
 }
 
 fn handle_reboot(
@@ -401,13 +500,14 @@ fn build_status_json(cfg: &MgmtConfig, m: &SharedMetrics) -> String {
         .ok()
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
+    let usb_state = read_usb_udc_state();
     let fps = (m.fps_x10.load(Ordering::Relaxed) as f32) / 10.0;
     format!(
         concat!(
             "{{\"ok\":true,\"version\":\"{}\",\"git_sha\":\"{}\",\"binary_sha256\":\"{}\",",
             "\"uptime_sec\":{},\"cpu_temp_c\":{},\"bt_connected\":{},\"stream_active\":{},",
             "\"mode\":\"{}\",\"bitrate_kbps\":{},\"fps\":{:.1},\"kbps\":{},\"drops\":{},",
-            "\"jpeg_quality\":{},\"last_ota_status\":\"{}\"}}"
+            "\"jpeg_quality\":{},\"last_ota_status\":\"{}\",\"usb_state\":\"{}\"}}"
         ),
         json_escape(&m.version),
         json_escape(&m.git_sha),
@@ -423,6 +523,7 @@ fn build_status_json(cfg: &MgmtConfig, m: &SharedMetrics) -> String {
         m.drops.load(Ordering::Relaxed),
         m.jpeg_quality.load(Ordering::Relaxed),
         json_escape(&last_ota),
+        json_escape(&usb_state),
     )
 }
 
@@ -1010,7 +1111,7 @@ mod tests {
         let c2 = Arc::clone(&cfg);
         let m2 = Arc::clone(&metrics);
         let srv = thread::spawn(move || {
-            for incoming in listener.incoming().take(6) {
+            for incoming in listener.incoming().take(7) {
                 if let Ok(s) = incoming {
                     let _ = handle_connection(s, &c2, &m2, noop_log);
                 }
@@ -1032,6 +1133,7 @@ mod tests {
         assert!(r2.starts_with("HTTP/1.1 200"));
         assert!(r2.contains("\"mode\":\"h264\""));
         assert!(r2.contains("\"fps\":14.5"));
+        assert!(r2.contains("\"usb_state\":\""));
         assert!(r2.contains(&fake_sha));
 
         // 3) probe_status matches expected sha
@@ -1066,6 +1168,14 @@ mod tests {
         );
         assert!(r6.starts_with("HTTP/1.1 200"));
         assert!(r6.contains("\"status\":\"rebooting\""));
+
+        // 7) Valid POST /usb-reset -> 200 JSON {"ok":true,"status":"resetting_usb"}
+        let r7 = send_raw_http(
+            addr,
+            b"POST /usb-reset HTTP/1.1\r\nHost: localhost\r\nX-Radxa-Key: test-secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        assert!(r7.starts_with("HTTP/1.1 200"));
+        assert!(r7.contains("\"status\":\"resetting_usb\""));
 
         let _ = srv.join();
         let _ = fs::remove_dir_all(&tmp);

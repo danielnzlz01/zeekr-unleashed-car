@@ -328,6 +328,29 @@ fn main() {
         .spawn(move || run_bt_worker(bt_cfg, bt_mailbox, bt_metrics))
         .expect("spawn bt worker");
 
+    // Thread 3: One-shot post-boot USB UDC rebind watchdog (recovers when Radxa boots faster than
+    // the Zeekr SA8295P head unit after deep sleep or cold reboot and misses USB AOA enumeration).
+    let usb_metrics = Arc::clone(&metrics);
+    let _usb_guard = thread::Builder::new()
+        .name("usb-rebind-guard".to_string())
+        .spawn(move || {
+            thread::sleep(Duration::from_secs(45));
+            if usb_metrics.stream_active.load(Ordering::Relaxed) {
+                return;
+            }
+            let state = crate::http_mgmt::read_usb_udc_state();
+            if state.is_empty() || state.eq_ignore_ascii_case("configured") {
+                return;
+            }
+            log_msg(&format!(
+                "USB gadget not configured at +45s (state='{}') -> triggering one-shot soft USB rebind",
+                state
+            ));
+            if let Err(err) = crate::http_mgmt::trigger_usb_gadget_rebind(log_msg) {
+                log_msg(&format!("Post-boot USB rebind skipped/failed: {}", err));
+            }
+        });
+
     // Thread 1 (main): TCP MPEG-TS reader + H.264 decoder + crop/downscale -> single-slot mailbox
     loop {
         if let Err(err) = run_tcp_decode_loop(&cfg.src_addr, &mailbox, &metrics) {

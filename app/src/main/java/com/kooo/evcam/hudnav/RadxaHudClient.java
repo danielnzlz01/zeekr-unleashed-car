@@ -149,6 +149,7 @@ public final class RadxaHudClient implements ScreenState.Listener {
     private volatile int desiredCodecMode = CMD_MODE_JPEG;
     private volatile int desiredBitrateKbps = AppConfig.RADXA_HUD_BITRATE_DEFAULT_KBPS;
     private volatile boolean armedSentryDuringDark;
+    private volatile long armedSentrySleepAtMs;
     private volatile boolean postSentryBootSuspected;
     private volatile long wokeFromSentryAtMs;
     private ScheduledFuture<?> postSentryGuard;
@@ -259,12 +260,24 @@ public final class RadxaHudClient implements ScreenState.Listener {
 
     /**
      * Records that Sentry Mode entered ARMED while parked (when Zeekr 7X's +105s cabin power-rail
-     * switchover occurs), enabling a 75s post-wake boot watchdog on next screen-on.
+     * switchover occurs), enabling a post-wake boot watchdog on next screen-on.
      */
     public static void notifySentryArmedWhileParked() {
         RadxaHudClient c = instance;
         if (c == null) return;
         c.armedSentryDuringDark = true;
+        c.armedSentrySleepAtMs = currentDeepSleepMs();
+    }
+
+    /** Clears the post-Sentry watchdog flag when Sentry disarms before wake. */
+    public static void clearSentryArmedWhileParked() {
+        RadxaHudClient c = instance;
+        if (c == null) return;
+        c.cancelPostSentryWatchdog(true);
+    }
+
+    private static long currentDeepSleepMs() {
+        return Math.max(0L, SystemClock.elapsedRealtime() - SystemClock.uptimeMillis());
     }
 
     public static boolean isPostSentryBootSuspected() {
@@ -469,12 +482,17 @@ public final class RadxaHudClient implements ScreenState.Listener {
 
     @Override
     public void onScreenOff() {
-        cancelPostSentryWatchdog(false);
+        cancelPostSentryWatchdog(true);
         stopListening("Screen off", "bt=screen_off");
     }
 
     private void schedulePostSentryWatchdogIfNeeded() {
         if (!armedSentryDuringDark) {
+            return;
+        }
+        // If the head unit actually entered deep sleep after Sentry armed, USB VBUS powered down cleanly.
+        if (currentDeepSleepMs() - armedSentrySleepAtMs > 60_000L) {
+            cancelPostSentryWatchdog(true);
             return;
         }
         synchronized (LOCK) {

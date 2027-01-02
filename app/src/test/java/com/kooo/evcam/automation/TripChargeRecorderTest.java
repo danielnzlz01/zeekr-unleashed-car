@@ -74,9 +74,9 @@ public class TripChargeRecorderTest {
         TripChargeRecorder.StepOutcome out = eng.onParkOrSleep(1010L);
         assertNull(out.completedTrip);
 
-        // 130-second parking-lot repositioning of 0.0 km and 0% SoC change -> also discarded
+        // 130-second parking-lot repositioning of 0.0 km (even with 1% idle AC drain) -> also discarded
         eng.step(new TripChargeRecorder.Sample(1500L, "D", 5f, 100.0f, 53f, 260f, Signal.POWER_FLOW_DRIVE, 20f, 20f, false, ""));
-        eng.step(new TripChargeRecorder.Sample(1630L, "P", 0f, 100.0f, 53f, 260f, Signal.POWER_FLOW_IDLE, 20f, 20f, false, ""));
+        eng.step(new TripChargeRecorder.Sample(1630L, "P", 0f, 100.0f, 52f, 255f, Signal.POWER_FLOW_IDLE, 20f, 20f, false, ""));
         TripChargeRecorder.StepOutcome zeroKmOut = eng.onParkOrSleep(1640L);
         assertNull(zeroKmOut.completedTrip);
 
@@ -87,6 +87,35 @@ public class TripChargeRecorderTest {
                 2300L, "P", 0f, 100.05f, 50f, 250f, Signal.POWER_FLOW_IDLE, 20f, 20f, false, "Home"));
         assertFalse(eng.isInCharge());
         assertNull(closed.completedCharge);
+    }
+
+    @Test
+    public void detectsOvernightDeepSleepChargeAcrossRestartAndDirectDriveWakeInCoveredGarage() {
+        // 1. Arrive home at Casa Suiza with 42% SoC, lock car immediately (screen off -> deep sleep)
+        TripChargeRecorder.Engine nightEng = new TripChargeRecorder.Engine(10L, 3L);
+        nightEng.step(new TripChargeRecorder.Sample(
+                1000L, "D", 45f, 11150.0f, 45f, 225f, Signal.POWER_FLOW_DRIVE, 16f, 22f, false, ""));
+        nightEng.step(new TripChargeRecorder.Sample(
+                1900L, "D", 15f, 11161.0f, 42f, 210f, Signal.POWER_FLOW_REGEN, 15f, 23f, false, "Casa Suiza"));
+        TripChargeRecorder.StepOutcome parkOut = nightEng.onParkOrSleep(1910L);
+        assertNotNull(parkOut.completedTrip);
+        assertEquals("Casa Suiza", parkOut.completedTrip.endZone);
+
+        // Export state before process restart / APK update / deep sleep
+        String persisted = nightEng.exportChargeStateJson();
+        assertFalse(persisted.isEmpty());
+
+        // 2. Next morning: fresh Engine after restart, user unplugged outside (chargePortOpen=false),
+        //    no indoor GPS lock (zoneName=null), and first telemetry reading is ALREADY gear=D at 85%!
+        TripChargeRecorder.Engine morningEng = new TripChargeRecorder.Engine(11L, 3L);
+        morningEng.restoreChargeStateJson(persisted);
+        TripChargeRecorder.StepOutcome wakeDrive = morningEng.step(new TripChargeRecorder.Sample(
+                30_000L, "D", 10f, 11161.0f, 85f, 425f, Signal.POWER_FLOW_DRIVE, 14f, 24f, false, null));
+        assertNotNull("Overnight charge must be detected even when first wake sample is gear=D", wakeDrive.completedCharge);
+        assertEquals(3L, wakeDrive.completedCharge.id);
+        assertEquals(42, wakeDrive.completedCharge.startSoc);
+        assertEquals(85, wakeDrive.completedCharge.endSoc);
+        assertEquals("Casa Suiza", wakeDrive.completedCharge.zoneName);
     }
 
     @Test

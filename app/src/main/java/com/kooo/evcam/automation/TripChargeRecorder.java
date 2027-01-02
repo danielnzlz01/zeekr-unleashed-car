@@ -45,6 +45,7 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
     private static final String KEY_ZONE_MIGRATED_V1 = "trips_zone_migrated_v1";
     private static final String KEY_LATEST_TRIP_ID = "latest_trip_id";
     private static final String KEY_LATEST_CHARGE_ID = "latest_charge_id";
+    private static final String KEY_PARKED_STATE_JSON = "parked_charge_state_json";
     private static final String TELEMETRY_USER = "trip_charge_recorder";
 
     static final int MAX_RECORDS = 100;
@@ -566,10 +567,87 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
         private Float parkedBaseBattC;
         private long parkedBaseSec;
         private String parkedBaseZone = "";
+        private Float parkedBaseOdo;
+        private String lastCompletedTripEndZone = "";
+        private Float lastCompletedTripEndOdo;
 
         public Engine(long nextTripId, long nextChargeId) {
             this.nextTripId = Math.max(1L, nextTripId);
             this.nextChargeId = Math.max(1L, nextChargeId);
+        }
+
+        private static boolean isSameLocationOdo(Float a, Float b) {
+            if (a == null || b == null || a <= 0f || b <= 0f) {
+                return true;
+            }
+            return Math.abs(b - a) <= 0.5f;
+        }
+
+        /** Exports active/parked charge baseline to JSON so overnight charges survive restarts & deep sleep. */
+        public String exportChargeStateJson() {
+            if (!inCharge && parkedBaseSoc == null && lastCompletedTripEndZone.isEmpty()) {
+                return "";
+            }
+            JsonObject o = new JsonObject();
+            o.addProperty("inCharge", inCharge);
+            if (inCharge) {
+                o.addProperty("chargeStartSec", chargeStartSec);
+                o.addProperty("chargeLastUpdateSec", chargeLastUpdateSec);
+                if (chargeStartSoc != null) o.addProperty("chargeStartSoc", chargeStartSoc);
+                if (chargePeakSoc != null) o.addProperty("chargePeakSoc", chargePeakSoc);
+                if (chargeStartRange != null) o.addProperty("chargeStartRange", chargeStartRange);
+                if (chargePeakRange != null) o.addProperty("chargePeakRange", chargePeakRange);
+                if (chargeStartBattC != null) o.addProperty("chargeStartBattC", chargeStartBattC);
+                if (chargePeakBattC != null) o.addProperty("chargePeakBattC", chargePeakBattC);
+                if (!chargeZone.isEmpty()) o.addProperty("chargeZone", chargeZone);
+            }
+            if (parkedBaseSoc != null) {
+                o.addProperty("parkedBaseSoc", parkedBaseSoc);
+                o.addProperty("parkedBaseSec", parkedBaseSec);
+                if (parkedBaseRange != null) o.addProperty("parkedBaseRange", parkedBaseRange);
+                if (parkedBaseBattC != null) o.addProperty("parkedBaseBattC", parkedBaseBattC);
+                if (!parkedBaseZone.isEmpty()) o.addProperty("parkedBaseZone", parkedBaseZone);
+                if (parkedBaseOdo != null && parkedBaseOdo > 0f) o.addProperty("parkedBaseOdo", parkedBaseOdo);
+            }
+            if (!lastCompletedTripEndZone.isEmpty()) {
+                o.addProperty("lastTripEndZone", lastCompletedTripEndZone);
+            }
+            if (lastCompletedTripEndOdo != null && lastCompletedTripEndOdo > 0f) {
+                o.addProperty("lastTripEndOdo", lastCompletedTripEndOdo);
+            }
+            return o.toString();
+        }
+
+        /** Restores persisted parked/charge baseline after a process restart, APK update, or head-unit reboot. */
+        public void restoreChargeStateJson(String raw) {
+            if (raw == null || raw.trim().isEmpty()) return;
+            try {
+                JsonElement el = JsonParser.parseString(raw);
+                if (!el.isJsonObject()) return;
+                JsonObject o = el.getAsJsonObject();
+                inCharge = o.has("inCharge") && o.get("inCharge").isJsonPrimitive()
+                        && o.get("inCharge").getAsBoolean();
+                if (inCharge) {
+                    chargeStartSec = optLong(o, "chargeStartSec", 0L);
+                    chargeLastUpdateSec = optLong(o, "chargeLastUpdateSec", chargeStartSec);
+                    chargeStartSoc = optIntObj(o, "chargeStartSoc");
+                    chargePeakSoc = optIntObj(o, "chargePeakSoc");
+                    chargeStartRange = optIntObj(o, "chargeStartRange");
+                    chargePeakRange = optIntObj(o, "chargePeakRange");
+                    chargeStartBattC = optFloatObj(o, "chargeStartBattC");
+                    chargePeakBattC = optFloatObj(o, "chargePeakBattC");
+                    chargeZone = optStr(o, "chargeZone");
+                }
+                parkedBaseSoc = optIntObj(o, "parkedBaseSoc");
+                parkedBaseSec = optLong(o, "parkedBaseSec", 0L);
+                parkedBaseRange = optIntObj(o, "parkedBaseRange");
+                parkedBaseBattC = optFloatObj(o, "parkedBaseBattC");
+                parkedBaseZone = optStr(o, "parkedBaseZone");
+                parkedBaseOdo = optFloatObj(o, "parkedBaseOdo");
+                lastCompletedTripEndZone = optStr(o, "lastTripEndZone");
+                lastCompletedTripEndOdo = optFloatObj(o, "lastTripEndOdo");
+            } catch (RuntimeException ignored) {
+            }
         }
 
         /** Updates live owner-phone BT state; connecting mid-drive immediately clears the Guest flag. */
@@ -614,10 +692,26 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
             Integer socInt = s.socPct != null ? Math.round(s.socPct) : null;
             Integer rangeInt = s.rangeKm != null ? Math.round(s.rangeKm) : null;
             String nonNullZone = s.zoneName == null ? "" : s.zoneName;
+            // Inside covered garages (e.g. Casa Suiza) live GPS may not lock while parked;
+            // reuse the last trip's end zone when odometer matches the parked spot.
+            String effectiveParkedZone = !nonNullZone.isEmpty()
+                    ? nonNullZone
+                    : (s.zoneName == null && !lastCompletedTripEndZone.isEmpty()
+                            && isSameLocationOdo(lastCompletedTripEndOdo, s.odoKm)
+                            ? lastCompletedTripEndZone : "");
 
             // --- Charge session tracking ---
             if (inCharge) {
                 if (drivingSignal || Boolean.FALSE.equals(s.chargePortOpen)) {
+                    if (socInt != null && (chargePeakSoc == null || socInt > chargePeakSoc)) {
+                        chargePeakSoc = socInt;
+                    }
+                    if (rangeInt != null && (chargePeakRange == null || rangeInt > chargePeakRange)) {
+                        chargePeakRange = rangeInt;
+                    }
+                    if (!effectiveParkedZone.isEmpty() && chargeZone.isEmpty()) {
+                        chargeZone = effectiveParkedZone;
+                    }
                     doneCharge = finalizeCharge(s.nowSec);
                 } else {
                     chargeLastUpdateSec = s.nowSec;
@@ -630,33 +724,53 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
                     if (s.battTempC != null && (chargePeakBattC == null || s.battTempC > chargePeakBattC)) {
                         chargePeakBattC = s.battTempC;
                     }
-                    if (!nonNullZone.isEmpty() && chargeZone.isEmpty()) {
-                        chargeZone = nonNullZone;
+                    if (!effectiveParkedZone.isEmpty() && chargeZone.isEmpty()) {
+                        chargeZone = effectiveParkedZone;
                     }
                 }
             } else if (!drivingSignal && (isParkGear || s.gear == null)) {
                 if (Boolean.TRUE.equals(s.chargePortOpen)) {
-                    startCharge(s.nowSec, socInt, rangeInt, s.battTempC, nonNullZone);
+                    startCharge(s.nowSec, socInt, rangeInt, s.battTempC, effectiveParkedZone);
                 } else if (socInt != null) {
                     if (parkedBaseSoc == null || socInt < parkedBaseSoc) {
                         parkedBaseSoc = socInt;
                         parkedBaseRange = rangeInt;
                         parkedBaseBattC = s.battTempC;
                         parkedBaseSec = s.nowSec;
-                        parkedBaseZone = nonNullZone;
-                    } else if (socInt - parkedBaseSoc >= MIN_CHARGE_SOC_GAIN) {
+                        parkedBaseZone = effectiveParkedZone;
+                        if (s.odoKm != null && s.odoKm > 0f) parkedBaseOdo = s.odoKm;
+                    } else if (socInt - parkedBaseSoc >= MIN_CHARGE_SOC_GAIN
+                            && isSameLocationOdo(parkedBaseOdo, s.odoKm)) {
+                        String z = !parkedBaseZone.isEmpty() ? parkedBaseZone : effectiveParkedZone;
                         startCharge(parkedBaseSec > 0L ? parkedBaseSec : s.nowSec,
-                                parkedBaseSoc, parkedBaseRange, parkedBaseBattC,
-                                !parkedBaseZone.isEmpty() ? parkedBaseZone : nonNullZone);
+                                parkedBaseSoc, parkedBaseRange, parkedBaseBattC, z);
                         chargePeakSoc = socInt;
                         chargePeakRange = rangeInt;
                         if (s.battTempC != null && (chargePeakBattC == null || s.battTempC > chargePeakBattC)) {
                             chargePeakBattC = s.battTempC;
                         }
                         chargeLastUpdateSec = s.nowSec;
+                    } else if (parkedBaseZone.isEmpty() && !effectiveParkedZone.isEmpty()) {
+                        parkedBaseZone = effectiveParkedZone;
                     }
                 }
             } else if (drivingSignal) {
+                // Catch overnight / deep-sleep charges where the driver unplugged before entering
+                // and shifted straight into D/R before any parked telemetry sample arrived.
+                if (socInt != null && parkedBaseSoc != null
+                        && (socInt - parkedBaseSoc) >= MIN_CHARGE_SOC_GAIN
+                        && isSameLocationOdo(parkedBaseOdo, s.odoKm)) {
+                    String z = !parkedBaseZone.isEmpty() ? parkedBaseZone : effectiveParkedZone;
+                    startCharge(parkedBaseSec > 0L ? parkedBaseSec : s.nowSec,
+                            parkedBaseSoc, parkedBaseRange, parkedBaseBattC, z);
+                    chargePeakSoc = socInt;
+                    chargePeakRange = rangeInt;
+                    if (s.battTempC != null && (chargePeakBattC == null || s.battTempC > chargePeakBattC)) {
+                        chargePeakBattC = s.battTempC;
+                    }
+                    chargeLastUpdateSec = s.nowSec;
+                    doneCharge = finalizeCharge(s.nowSec);
+                }
                 clearParkedBaseline();
             }
 
@@ -785,6 +899,7 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
             parkedBaseBattC = null;
             parkedBaseSec = 0L;
             parkedBaseZone = "";
+            parkedBaseOdo = null;
         }
 
         private void accumulateTripSample(Sample s, Integer socInt, Integer rangeInt, boolean drivingSignal) {
@@ -993,11 +1108,8 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
             float distKm = (tripStartOdo != null && tripLastOdo != null && tripLastOdo >= tripStartOdo)
                     ? (tripLastOdo - tripStartOdo)
                     : 0f;
-            int socDelta = (tripStartSoc != null && tripLastSoc != null)
-                    ? Math.abs(Math.round(tripStartSoc) - Math.round(tripLastSoc))
-                    : 0;
             if ((distKm < MIN_TRIP_DIST_KM && durationSec < MIN_TRIP_DURATION_SEC)
-                    || (distKm < 0.1f && socDelta == 0)) {
+                    || distKm < 0.1f) {
                 return null;
             }
             float avgSpd = durationSec > 0L ? (distKm / (durationSec / 3600f)) : 0f;
@@ -1077,6 +1189,22 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
                     routePts
             );
 
+            if (!tripLastZone.isEmpty()) {
+                lastCompletedTripEndZone = tripLastZone;
+                lastCompletedTripEndOdo = tripLastOdo;
+            } else if (tripLastOdo != null && tripLastOdo > 0f) {
+                lastCompletedTripEndZone = "";
+                lastCompletedTripEndOdo = tripLastOdo;
+            }
+            if (!inCharge && parkedBaseSoc == null && tripLastSoc != null) {
+                parkedBaseSoc = tripLastSoc;
+                parkedBaseRange = tripLastRange;
+                parkedBaseBattC = avgBatt;
+                parkedBaseSec = effectiveEnd;
+                parkedBaseZone = tripLastZone;
+                parkedBaseOdo = tripLastOdo;
+            }
+
             long id = nextTripId++;
             return new TripRecord(
                     id,
@@ -1138,6 +1266,7 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
     }
 
     private boolean telemetryAcquired;
+    private String lastPersistedChargeState = "";
 
     public static void install(Context context) {
         Context appCtx = context.getApplicationContext();
@@ -1151,11 +1280,22 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
                         p.getLong(KEY_NEXT_TRIP_ID, 1L),
                         p.getLong(KEY_NEXT_CHARGE_ID, 1L)
                 );
+                String savedChargeState = p.getString(KEY_PARKED_STATE_JSON, "");
+                INSTANCE.engine.restoreChargeStateJson(savedChargeState);
+                INSTANCE.lastPersistedChargeState = savedChargeState == null ? "" : savedChargeState;
                 Telemetry.get().addListener(INSTANCE);
                 ScreenState.addListener(INSTANCE);
                 INSTANCE.syncTelemetryLease();
             }
         });
+    }
+
+    private void persistChargeStateIfChanged() {
+        if (app == null || engine == null) return;
+        String cur = engine.exportChargeStateJson();
+        if (cur.equals(lastPersistedChargeState)) return;
+        lastPersistedChargeState = cur;
+        prefsOf(app).edit().putString(KEY_PARKED_STATE_JSON, cur).apply();
     }
 
     private void syncTelemetryLease() {
@@ -1221,6 +1361,7 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
             );
             boolean wasInTrip = engine.isInTrip();
             handleOutcome(engine.step(sample));
+            persistChargeStateIfChanged();
             if (!wasInTrip && engine.isInTrip()) {
                 lastHvacPollElapsedMs = 0L;
             }
@@ -1259,6 +1400,7 @@ public final class TripChargeRecorder implements Telemetry.Listener, ScreenState
             cachedHvacOn = null;
             cachedHvacSetTempC = null;
             handleOutcome(engine.onParkOrSleep(System.currentTimeMillis() / 1000L));
+            persistChargeStateIfChanged();
         });
     }
 
